@@ -72,6 +72,8 @@ const waLink = (txt) => { const n = wapp(); return n ? `https://wa.me/${n}?text=
 async function cargarAjustes() {
   const { data } = await sb.rpc('tienda_ajustes');
   st.aj = data || {};
+  // la grafía correcta es «hoodie», aunque los ajustes guardados digan «hoddie»
+  try { st.aj = JSON.parse(JSON.stringify(st.aj).replace(/hoddie/gi, (m) => (m === m.toUpperCase() ? 'HOODIE' : m[0] === 'H' ? 'Hoodie' : 'hoodie'))); } catch (e) { /* ajustes tal cual */ }
 }
 async function cargarCatalogo() {
   const { data, error } = await sb.rpc('tienda_catalogo', { p_sucursal: st.suc });
