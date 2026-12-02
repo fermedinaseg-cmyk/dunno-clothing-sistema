@@ -9,7 +9,7 @@ const BASE = (() => { try { return new URL(SUPABASE_URL).origin; } catch (e) { r
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n || 0).toLocaleString('es-BO');
-const money = (n) => 'Bs ' + fmt(n);
+const money = (n) => 'Bs. ' + fmt(n);
 const cap = (s) => { s = String(s || ''); return s.charAt(0) + s.slice(1).toLowerCase(); };
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -24,6 +24,8 @@ const SUCS = [
   { id: 'cochabamba', n: 'Cochabamba' },
   { id: 'santacruz', n: 'Santa Cruz' },
 ];
+const PLURAL = { Polera: 'Poleras', Hoodie: 'Hoodies', Buzo: 'Buzos', 'Pantalón': 'Pantalones', Shorts: 'Shorts', Short: 'Shorts', Chaqueta: 'Chaquetas', Chaleco: 'Chalecos', Polo: 'Polos', 'Manga cero': 'Manga cero' };
+const plural = (c) => PLURAL[c] || c;
 const sucN = (id) => (SUCS.find((s) => s.id === id) || {}).n || id;
 
 const configurado = !String(SUPABASE_URL).includes('TU-PROYECTO') && !String(SUPABASE_ANON_KEY).includes('PEGA');
@@ -39,6 +41,11 @@ const ICON = {
   store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9l1-5h14l1 5M4 9v11h16V9M4 9a3 3 0 0 0 5.300 2 3 3 0 0 0 5.400 0A3 3 0 0 0 20 9M10 20v-5h4v5"/></svg>',
   qr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.8-6.5-11A6.5 6.5 0 0 1 18.5 10c0 5.2-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg>',
   check: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
 };
 
@@ -90,7 +97,7 @@ function galeria(p, c) {
 const portada = (p) => (p.fotos || [])[0] || ((p.fc || [])[0] || {}).f || '';
 const enOferta = (p) => p.precio_antes && p.precio_antes > p.precio;
 const pctOff = (p) => Math.round((1 - p.precio / p.precio_antes) * 100);
-const ultimas = (p) => p.variantes.length && p.variantes.every((v) => v.q <= 2);
+const ultimas = (p) => p.variantes.length && p.variantes.reduce((a, v) => a + v.q, 0) <= 2;
 
 // ---------- carrito ----------
 const cartKey = () => 'dn_cart_' + st.suc;
@@ -121,24 +128,32 @@ const toastEl = () => $('#toast');
 let toastT;
 function toast(m) { const t = toastEl(); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 
+function qaBotones(p, c) {
+  return tallasDe(p, c).map((t) => `<button type="button" data-act="qadd" data-p="${esc(p.id)}" data-c="${esc(c)}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
+}
 function cardHtml(p) {
   const cs = colores(p);
-  const c2 = (p.fotos || [])[1] || ((p.fc || [])[1] || {}).f;
+  const c0 = cs[0] || '';
+  const img1 = fcFoto(p, c0) || portada(p);
+  const c2 = (p.fotos || []).find((f) => f !== img1) || ((p.fc || []).find((x) => x.f && x.f !== img1) || {}).f;
   const tags = [
     enOferta(p) ? `<span class="tag hot">-${pctOff(p)}%</span>` : '',
-    p.nuevo ? '<span class="tag">Nuevo</span>' : '',
+    p.nuevo ? '<span class="tag">New</span>' : '',
     ultimas(p) ? '<span class="tag low">Últimas</span>' : '',
   ].join('');
-  const sw = cs.length > 1 ? `<div class="swc" role="group" aria-label="Colores disponibles">${cs.slice(0, 6).map((c) => { const f = fcFoto(p, c); return f ? `<button type="button" class="sc" data-act="cardcolor" data-p="${esc(p.id)}" data-c="${esc(c)}" title="${esc(c)}" aria-label="${esc(c)}"><img src="${esc(foto(f))}" alt="" loading="lazy"></button>` : `<span class="sc t" title="${esc(c)}">${esc(c.slice(0, 2))}</span>`; }).join('')}${cs.length > 6 ? `<span class="more">+${cs.length - 6}</span>` : ''}</div>` : '';
+  const sw = cs.length > 1 ? `<div class="swc" role="group" aria-label="Colores disponibles">${cs.slice(0, 6).map((c, i) => { const f = fcFoto(p, c); return f ? `<button type="button" class="sc${i === 0 ? ' on' : ''}" data-act="cardcolor" data-p="${esc(p.id)}" data-c="${esc(c)}" title="${esc(c)}" aria-label="${esc(c)}"><img src="${esc(foto(f))}" alt="" loading="lazy"></button>` : `<span class="sc t" title="${esc(c)}">${esc(c.slice(0, 2))}</span>`; }).join('')}${cs.length > 6 ? `<span class="more">+${cs.length - 6}</span>` : ''}</div>` : '';
   const tl = tallasDe(p, '');
   return `<article class="card" data-card="${esc(p.id)}">
-    <a class="pic" href="#/p/${esc(p.id)}" aria-label="${esc(cap(p.modelo))}">
-      ${portada(p) ? `<img class="im1" src="${esc(foto(portada(p)))}" alt="${esc(cap(p.modelo))}" loading="lazy" decoding="async">` : `<div class="ph">${esc(String(p.modelo).charAt(0))}</div>`}
-      ${c2 && portada(p) ? `<img class="im2" src="${esc(foto(c2))}" alt="" loading="lazy" decoding="async">` : ''}
-    </a>
-    <div class="tags">${tags}</div>
-    <button class="fav" data-act="fav" data-p="${esc(p.id)}" aria-pressed="${st.fav.includes(p.id)}" aria-label="Guardar en favoritos">${ICON.heart}</button>
-    <a class="nm" href="#/p/${esc(p.id)}">${esc(cap(p.modelo))}</a>
+    <div class="pic-w">
+      <a class="pic" href="#/p/${esc(p.id)}${c0 && cs.length > 1 ? '?c=' + encodeURIComponent(c0) : ''}" aria-label="${esc(cap(p.modelo))}">
+        ${img1 ? `<img class="im1" src="${esc(foto(img1))}" alt="${esc(cap(p.modelo))}" loading="lazy" decoding="async">` : `<div class="ph">${esc(String(p.modelo).charAt(0))}</div>`}
+        ${c2 && img1 ? `<img class="im2" src="${esc(foto(c2))}" alt="" loading="lazy" decoding="async">` : ''}
+      </a>
+      <div class="tags">${tags}</div>
+      <button class="fav" data-act="fav" data-p="${esc(p.id)}" aria-pressed="${st.fav.includes(p.id)}" aria-label="Guardar en favoritos">${ICON.heart}</button>
+      ${tl.length ? `<div class="qa"><span>Quick add${c0 && cs.length > 1 ? ' · <b class="qa-c">' + esc(c0) + '</b>' : ''}</span><div class="qa-t">${qaBotones(p, c0)}</div></div>` : ''}
+    </div>
+    <a class="nm" href="#/p/${esc(p.id)}">${esc(p.modelo)}</a>
     <div class="mt">${esc(cap(p.marca))} · ${esc(p.categoria)}</div>
     <div class="pr"><span>${money(p.precio)}</span>${enOferta(p) ? `<s>${money(p.precio_antes)}</s>` : ''}</div>
     ${sw}
@@ -146,52 +161,51 @@ function cardHtml(p) {
   </article>`;
 }
 
-const seccionCat = (c, ps, max = 8) => `<section class="sec"><div class="sec-h"><h2>${esc(c)}</h2><a href="#/tienda?cat=${encodeURIComponent(c)}">Ver todo →</a></div><div class="grid">${ps.slice(0, max).map(cardHtml).join('')}</div></section>`;
+const secHead = (kick, titulo, href, link = 'Ver todo') => `<div class="sec-h"><div><span class="kick">${kick}</span><h2>${titulo}</h2></div>${href ? `<a class="more-l" href="${href}">${link} ${ICON.arrow}</a>` : ''}</div>`;
+const seccionCat = (c, ps, max = 8) => `<section class="sec">${secHead('Categoría', esc(plural(c)), '#/tienda?cat=' + encodeURIComponent(c))}<div class="grid">${ps.slice(0, max).map(cardHtml).join('')}</div></section>`;
 function vistaHome() {
   const conFoto = st.items.filter((p) => portada(p));
-  const nov = [...conFoto].sort((a, b) => String(b.creado).localeCompare(String(a.creado))).slice(0, 8);
+  const recientes = [...conFoto].sort((a, b) => String(b.creado).localeCompare(String(a.creado)) || String(a.id).localeCompare(String(b.id)));
+  const nov = recientes.slice(0, 8);
   const dest = conFoto.filter((p) => p.destacado).slice(0, 8);
   const ofertas = conFoto.filter(enOferta).slice(0, 8);
   const hero = aj('hero') || DEF.hero;
   const heroFoto = (st.aj.hero && st.aj.hero.foto) || (dest[0] || nov[0] ? portada(dest[0] || nov[0]) : '');
-  const cats = [...new Set(st.items.map((p) => p.categoria))].map((c) => {
-    const ps = conFoto.filter((p) => p.categoria === c);
-    return { c, ps, n: st.items.filter((p) => p.categoria === c).length, img: ps[0] ? portada(ps[0]) : '' };
-  }).filter((x) => x.ps.length).sort((a, b) => b.n - a.n);
+  const cats = [...new Set(st.items.map((p) => p.categoria))].map((c) => ({ c, n: st.items.filter((p) => p.categoria === c).length }))
+    .sort((a, b) => b.n - a.n);
+  const COL = ['k', 'c', 'g', 's', 'k', 'c', 'g', 's'];
+  // Drop destacado: la marca de lo último que llegó
+  const marcaD = nov[0] ? nov[0].marca : '';
+  const drop = recientes.filter((p) => p.marca === marcaD).slice(0, 6);
+  const nDrop = st.items.filter((p) => p.marca === marcaD && p.nuevo).length;
   const marcas = [...new Set(st.items.map((p) => p.marca))];
-  const gratis = (aj('envio') || {}).gratis_desde || 0;
-  const t2 = nov[1] || nov[0]; const t3 = (ofertas[0] || dest[0] || nov[2] || nov[0]);
-  const wa = waLink('Hola, quiero consultar por una prenda de la tienda.');
   return `
   <section class="hero">
     ${heroFoto ? `<img src="${esc(foto(heroFoto))}" alt="" fetchpriority="high">` : ''}
-    <div class="hero-t wrap">
-      <span class="kick">${esc(sucN(st.suc))} · ${st.items.length} prendas disponibles hoy</span>
+    <div class="hero-t">
+      <span class="kick">${esc(sucN(st.suc))} · ${st.items.length} modelos disponibles hoy</span>
       <h1>${esc(hero.titulo || DEF.hero.titulo)}</h1>
       <p>${esc(hero.texto || DEF.hero.texto)}</p>
-      <div class="hero-b"><a class="btn light" href="#/tienda?o=nuevo">${esc(hero.boton || DEF.hero.boton)}</a><a class="btn outline" href="#/tienda">Ver todo</a></div>
+      <div class="hero-b"><a class="btn light" href="#/tienda?o=nuevo">${esc(hero.boton || DEF.hero.boton)} ${ICON.arrow}</a><a class="btn outline" href="#/tienda">Shop all</a></div>
     </div>
   </section>
   <div class="strip" aria-label="Beneficios"><div class="wrap strip-in">
-    <span>${ICON.store} Retiro gratis en tienda</span><span>${ICON.truck} Delivery y envíos a todo Bolivia</span><span>${ICON.qr} Paga con QR o transferencia</span><span>${ICON.swap} Cambios en 7 días</span>
+    <span>${ICON.store} Retiro gratis en tienda</span><span>${ICON.truck} Envíos a todo Bolivia</span><span>${ICON.qr} Paga con QR o al recibir</span><span>${ICON.swap} Cambios en 7 días</span>
   </div></div>
   <div class="wrap">
-    <section class="tiles">
-      <a class="tile" href="#/tienda?o=nuevo">${t2 ? `<img src="${esc(foto(portada(t2)))}" alt="" loading="lazy">` : ''}<span><small>Recién llegado</small>New arrivals</span></a>
-      <a class="tile" href="${ofertas.length ? '#/tienda?oferta=1' : '#/tienda'}">${t3 ? `<img src="${esc(foto(portada(t3)))}" alt="" loading="lazy">` : ''}<span><small>${ofertas.length ? 'Precios especiales' : 'Lo más pedido'}</small>${ofertas.length ? 'Ofertas' : 'Favoritos de la calle'}</span></a>
+    ${nov.length ? `<section class="sec">${secHead('Lo último', 'New arrivals', '#/tienda?o=nuevo')}<div class="grid">${nov.map(cardHtml).join('')}</div></section>` : ''}
+    <section class="sec">${secHead('Colecciones', 'Shop.', '#/tienda')}
+      <div class="colls">${cats.slice(0, 6).map((x, i) => `<a class="coll ${COL[i % COL.length]}" href="#/tienda?cat=${encodeURIComponent(x.c)}"><span class="coll-k">Dunno / ${String(i + 1).padStart(2, '0')}</span><span class="coll-n" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><span class="coll-a" aria-hidden="true">${ICON.arrow}</span><b>${esc(plural(x.c))}</b><small>${x.n} modelo${x.n === 1 ? '' : 's'}</small></a>`).join('')}</div>
     </section>
-    <section class="sec"><div class="sec-h"><h2>Compra por categoría</h2></div>
-      <div class="cats">${cats.map((x) => `<a class="cat" href="#/tienda?cat=${encodeURIComponent(x.c)}"><img src="${esc(foto(x.img))}" alt="" loading="lazy"><span>${esc(x.c)}<small>${x.n} modelos</small></span></a>`).join('')}</div></section>
-    ${nov.length ? `<section class="sec" style="padding-top:0"><div class="sec-h"><h2>New arrivals</h2><a href="#/tienda?o=nuevo">Ver todo →</a></div><div class="grid">${nov.map(cardHtml).join('')}</div></section>` : ''}
-    ${ofertas.length ? `<section class="sec promo-band"><div class="sec-h"><h2>Ofertas</h2><a href="#/tienda?oferta=1">Ver todo →</a></div><div class="grid">${ofertas.map(cardHtml).join('')}</div></section>` : ''}
-    ${dest.length ? `<section class="sec"><div class="sec-h"><h2>Lo más pedido</h2><a href="#/tienda">Ver todo →</a></div><div class="grid">${dest.map(cardHtml).join('')}</div></section>` : ''}
-    ${cats.slice(0, 4).map((x) => seccionCat(x.c, x.ps)).join('')}
   </div>
-  <section class="band"><div class="wrap band-in">
-    <div><h2>Envíos a todo Bolivia</h2><p>${gratis > 0 ? `Delivery gratis desde ${money(gratis)} en tu ciudad. ` : ''}Retira gratis en Tarija, Cochabamba o Santa Cruz, o recíbelo en tu casa.</p></div>
-    ${wa ? `<a class="btn light" target="_blank" rel="noopener" href="${esc(wa)}">Escríbenos por WhatsApp</a>` : '<a class="btn light" href="#/info/envios">Ver envíos</a>'}
-  </div></section>
-  <div class="wrap"><section class="sec"><div class="sec-h"><h2>Nuestras marcas</h2></div><div class="brands">${marcas.map((m) => `<a href="#/tienda?marca=${encodeURIComponent(m)}">${esc(m)}</a>`).join('')}</div></section></div>`;
+  ${drop.length >= 3 ? `<section class="drop wrap"><a class="drop-g" href="#/tienda?marca=${encodeURIComponent(marcaD)}" aria-label="Ver ${esc(cap(marcaD))}">${drop.slice(0, drop.length >= 6 ? 6 : 3).map((p) => `<img src="${esc(foto(portada(p)))}" alt="" loading="lazy">`).join('')}</a>
+    <div class="drop-t"><span class="kick">Drop destacado</span><h2>${esc(marcaD)}</h2><p>${nDrop ? `${nDrop} modelo${nDrop === 1 ? '' : 's'} nuevo${nDrop === 1 ? '' : 's'} disponible${nDrop === 1 ? '' : 's'} en ${esc(sucN(st.suc))}.` : `Lo último que llegó a ${esc(sucN(st.suc))}.`}</p><a class="more-l light" href="#/tienda?marca=${encodeURIComponent(marcaD)}">Explorar drop ${ICON.arrow}</a></div></section>` : ''}
+  <div class="wrap">
+    ${ofertas.length ? `<section class="sec">${secHead('Precios especiales', 'Ofertas', '#/tienda?oferta=1')}<div class="grid">${ofertas.map(cardHtml).join('')}</div></section>` : ''}
+    ${dest.length ? `<section class="sec">${secHead('Favoritos de la calle', 'Lo más pedido', '#/tienda')}<div class="grid">${dest.map(cardHtml).join('')}</div></section>` : ''}
+    ${cats.slice(0, 3).map((x) => seccionCat(x.c, recientes.filter((p) => p.categoria === x.c))).join('')}
+    <section class="sec">${secHead('Las que mueven la calle', 'Marcas', '')}<div class="brands">${marcas.map((m) => `<a href="#/tienda?marca=${encodeURIComponent(m)}">${esc(m)}</a>`).join('')}</div></section>
+  </div>`;
 }
 
 // --- Catálogo con filtros ---
@@ -222,34 +236,23 @@ function vistaTienda(qs) {
   const todas = st.items;
   const lista = filtrar(f);
   const mostrar = lista.slice(0, st.pagina * 24);
-  const cats = [...new Set(todas.map((p) => p.categoria))];
-  const marcas = [...new Set(todas.map((p) => p.marca))];
-  const chips = (arr, k, cur) => arr.map((x) => `<button class="chip" aria-pressed="${cur === x}" data-act="filtro" data-k="${k}" data-v="${esc(x)}">${esc(x)}</button>`).join('');
-  return `<div class="wrap shop-all">
-    <div class="page-h"><div class="crumbs"><a href="#/">Inicio</a> / Tienda</div><h1>${esc(f.cat || (f.marca ? cap(f.marca) : f.oferta ? 'Ofertas' : 'Todo'))}</h1></div>
-    <div class="shop">
-      <aside class="filters" id="filters" aria-label="Filtros">
-        <div><h3>Categoría</h3><div class="fl">${chips(cats, 'cat', f.cat)}</div></div>
-        <div><h3>Marca</h3><div class="fl">${chips(marcas, 'marca', f.marca)}</div></div>
-        <div><h3>Precio (Bs)</h3><div class="price-r"><input type="number" min="0" inputmode="numeric" placeholder="Mín" id="pmin" value="${esc(f.min)}" aria-label="Precio mínimo"><span>–</span><input type="number" min="0" inputmode="numeric" placeholder="Máx" id="pmax" value="${esc(f.max)}" aria-label="Precio máximo"></div></div>
-        <div><button class="chip" aria-pressed="${f.oferta}" data-act="filtro" data-k="oferta" data-v="${f.oferta ? '' : '1'}">Solo ofertas</button></div>
-        <div><a href="#/tienda" class="btn ghost sm">Quitar filtros</a></div>
-      </aside>
-      <div>
-        <div class="tools">
-          <button class="btn ghost sm fbtn" data-act="filtros-toggle">Filtros</button>
-          <span class="muted" aria-live="polite">${lista.length} prenda${lista.length === 1 ? '' : 's'}</span>
-          <label><span class="sr">Ordenar por</span><select id="orden">
-            <option value="nuevo" ${f.o === 'nuevo' ? 'selected' : ''}>Novedades</option>
-            <option value="precio-asc" ${f.o === 'precio-asc' ? 'selected' : ''}>Precio: menor a mayor</option>
-            <option value="precio-desc" ${f.o === 'precio-desc' ? 'selected' : ''}>Precio: mayor a menor</option>
-            <option value="nombre" ${f.o === 'nombre' ? 'selected' : ''}>Nombre</option></select></label>
-        </div>
-        ${lista.length ? `<div class="grid">${mostrar.map(cardHtml).join('')}</div>
-          ${mostrar.length < lista.length ? `<p style="text-align:center;margin-top:28px"><button class="btn ghost" data-act="mas">Ver más (${lista.length - mostrar.length})</button></p>` : ''}`
-    : `<div class="empty"><h2>No encontramos prendas</h2><p>Prueba quitando algún filtro o escribe a nuestro WhatsApp y te ayudamos.</p><a class="btn" href="#/tienda">Ver todo</a></div>`}
-      </div>
-    </div></div>`;
+  const cats = [...new Set(todas.map((p) => p.categoria))].sort();
+  const titulo = f.q ? 'Resultados' : f.cat ? plural(f.cat) : f.marca ? f.marca : f.oferta ? 'Ofertas' : f.o === 'nuevo' && qs && /o=nuevo/.test(qs) ? 'New arrivals' : 'Shop all';
+  const tab = (href, txt, on) => `<a href="${href}" ${on ? 'aria-current="page"' : ''}>${esc(txt)}</a>`;
+  return `<div class="shop-top"><div class="wrap">
+      <span class="kick">Dunno clothing${f.q ? ' · búsqueda' : ''}</span>
+      <h1>${esc(titulo)}</h1>
+      ${f.q ? `<p class="muted">Para “${esc(f.q)}”</p>` : ''}
+    </div>
+    <nav class="tabs" aria-label="Categorías"><div class="wrap">${tab('#/tienda', 'Todo', !f.cat && !f.marca && !f.oferta && !f.q)}${cats.map((c) => tab('#/tienda?cat=' + encodeURIComponent(c), plural(c), f.cat === c)).join('')}${todas.some(enOferta) ? tab('#/tienda?oferta=1', 'Ofertas', f.oferta) : ''}</div></nav>
+  </div>
+  <div class="wrap">
+    <div class="tools"><span class="muted" aria-live="polite">${lista.length} prenda${lista.length === 1 ? '' : 's'} en ${esc(sucN(st.suc))}</span><span class="muted">Más recientes</span></div>
+    ${lista.length ? `<div class="grid">${mostrar.map(cardHtml).join('')}</div>
+      ${mostrar.length < lista.length ? `<p class="more-w"><button class="btn ghost" data-act="mas">Ver más (${lista.length - mostrar.length})</button></p>` : ''}`
+    : `<div class="empty"><h2>No encontramos prendas</h2><p>Escríbenos por WhatsApp y te ayudamos a encontrar lo que buscas.</p><a class="btn" href="#/tienda">Ver todo</a></div>`}
+    <div style="height:60px"></div>
+  </div>`;
 }
 
 // --- Producto ---
@@ -266,9 +269,9 @@ function vistaProducto(id, qs) {
   document.title = `${cap(p.modelo)} · ${cap(p.marca)} | Dunno Clothing`;
   const rel = st.items.filter((x) => x.categoria === p.categoria && x.id !== p.id && portada(x)).slice(0, 8);
   return `<div class="wrap">
-    <div class="crumbs" style="padding-top:16px"><a href="#/">Inicio</a> / <a href="#/tienda?cat=${encodeURIComponent(p.categoria)}">${esc(p.categoria)}</a> / ${esc(cap(p.modelo))}</div>
+    <div class="crumbs"><a href="#/tienda">Shop</a> / <a href="#/tienda?cat=${encodeURIComponent(p.categoria)}">${esc(plural(p.categoria))}</a></div>
     <div id="pdp" class="pdp"></div>
-    ${rel.length ? `<section class="sec" style="padding-top:10px"><div class="sec-h"><h2>También te puede gustar</h2></div><div class="row-scroll">${rel.map(cardHtml).join('')}</div></section>` : ''}
+    ${rel.length ? `<section class="sec">${secHead('Según tu estilo', 'Más de ' + esc(plural(p.categoria)), '#/tienda?cat=' + encodeURIComponent(p.categoria))}<div class="grid">${rel.slice(0, 4).map(cardHtml).join('')}</div></section>` : ''}
   </div>`;
 }
 function pintarPdp() {
@@ -281,35 +284,46 @@ function pintarPdp() {
   const disp = s.t && s.c ? stockDe(p, s.t, s.c) : 0;
   const max = Math.min(disp, 5);
   if (s.q > max && max > 0) s.q = max;
-  const msgStock = s.t && s.c ? (disp <= 2 ? `<p class="hint low">¡Solo ${disp === 1 ? 'queda 1 unidad' : 'quedan ' + disp + ' unidades'} en ${esc(sucN(st.suc))}!</p>` : `<p class="hint">${disp >= 10 ? 'Más de 10 unidades' : 'Quedan ' + disp + ' unidades'} en ${esc(sucN(st.suc))}</p>`) : `<p class="hint">Elige tu talla para ver cuántas quedan en ${esc(sucN(st.suc))}</p>`;
+  const msgStock = s.t && s.c ? (disp <= 2 ? `<p class="hint low">¡Solo ${disp === 1 ? 'queda 1 unidad' : 'quedan ' + disp + ' unidades'} en ${esc(sucN(st.suc))}!</p>` : `<p class="hint">${disp >= 10 ? 'Más de 10 unidades' : 'Quedan ' + disp + ' unidades'} en ${esc(sucN(st.suc))}</p>`) : '';
   const wa = waLink(`Hola, me interesa ${cap(p.modelo)} (${cap(p.marca)})${s.t ? ', talla ' + s.t : ''}${s.c ? ', color ' + s.c : ''}. ¿Está disponible en ${sucN(st.suc)}?`);
+  const e = aj('envio') || {};
+  const pg = Object.assign({}, DEF.pagos, aj('pagos') || {});
   const hold = aj('hold_horas');
+  const listo = s.t && s.c && disp;
+  const btnTxt = listo ? `Agregar al carrito · <span class="nt">${money(p.precio * s.q)}</span>` : !s.c ? 'Selecciona un color' : 'Selecciona una talla';
   box.innerHTML = `
     <div class="gal">
       <div class="thumbs">${gal.map((g, i) => `<button data-act="img" data-i="${i}" aria-current="${i === s.img}" aria-label="Foto ${i + 1}"><img src="${esc(foto(g))}" alt="" loading="lazy"></button>`).join('')}</div>
       <div class="main">${gal[s.img] ? `<img src="${esc(foto(gal[s.img]))}" alt="${esc(cap(p.modelo))}">` : `<div class="ph">${esc(String(p.modelo).charAt(0))}</div>`}
-        <div class="tags">${enOferta(p) ? `<span class="tag hot">-${pctOff(p)}%</span>` : ''}${p.nuevo ? '<span class="tag">Nuevo</span>' : ''}</div></div>
+        <div class="tags">${enOferta(p) ? `<span class="tag hot">-${pctOff(p)}%</span>` : ''}${p.nuevo ? '<span class="tag">New</span>' : ''}</div>
+        ${gal.length > 1 ? `<div class="dots">${gal.map((g, i) => `<i class="${i === s.img ? 'on' : ''}"></i>`).join('')}</div>` : ''}</div>
+      <div class="mgal" aria-hidden="true">${gal.map((g) => `<img src="${esc(foto(g))}" alt="" loading="lazy">`).join('')}</div>
     </div>
     <div class="info">
-      <div><span class="muted">${esc(cap(p.marca))} · ${esc(p.categoria)}${p.corte ? ' · ' + esc(p.corte) : ''}</span><h1>${esc(cap(p.modelo))}</h1></div>
+      <div class="info-h"><span class="kick">${esc(p.marca)}</span>
+        <div class="ih-a"><button class="ic" data-act="compartir" aria-label="Compartir">${ICON.share}</button><button class="ic fav-b" data-act="fav" data-p="${esc(p.id)}" aria-pressed="${st.fav.includes(p.id)}" aria-label="Guardar en favoritos">${ICON.heart}</button></div></div>
+      <h1>${esc(p.modelo)}</h1>
       <div class="pr"><span>${money(p.precio)}</span>${enOferta(p) ? `<s>${money(p.precio_antes)}</s><span class="off">-${pctOff(p)}%</span>` : ''}</div>
-      <div><div class="lbl"><span>Color${s.c ? ': ' + esc(s.c) : ''}</span></div>
-        <div class="sw">${cs.map((c) => { const f = fcFoto(p, c); return `<button class="cw" aria-pressed="${s.c === c}" data-act="color" data-v="${esc(c)}">${f ? `<img src="${esc(foto(f))}" alt="">` : ''}${esc(c)}</button>`; }).join('')}</div></div>
-      <div><div class="lbl"><span>Talla${s.t ? ': ' + esc(s.t) : ''}</span>${p.guia ? '<a href="#guia" data-act="guia" style="font-weight:500">Guía de tallas</a>' : ''}</div>
-        <div class="sw">${tallas.map((t) => `<button aria-pressed="${s.t === t}" data-act="talla" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      ${p.descripcion ? `<p class="desc">${esc(p.descripcion)}</p>` : ''}
+      <dl class="attrs"><div><dt>Color</dt><dd>${esc(s.c || '—')}</dd></div><div><dt>Fit</dt><dd>${esc(p.corte || 'Regular')}</dd></div><div><dt>Categoría</dt><dd>${esc(p.categoria)}</dd></div></dl>
+      ${cs.length > 1 ? `<div><div class="lbl"><span>Color</span></div>
+        <div class="sw">${cs.map((c) => { const f = fcFoto(p, c); return `<button class="cw" aria-pressed="${s.c === c}" data-act="color" data-v="${esc(c)}">${f ? `<img src="${esc(foto(f))}" alt="">` : ''}${esc(c)}</button>`; }).join('')}</div></div>` : ''}
+      <div><div class="lbl"><span>Selecciona talla</span>${p.guia ? '<a href="#guia" data-act="guia">Guía de tallas</a>' : ''}</div>
+        <div class="sw sz">${tallas.map((t) => `<button aria-pressed="${s.t === t}" data-act="talla" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
         ${msgStock}</div>
       <div class="buy">
         <div class="qty" role="group" aria-label="Cantidad"><button data-act="qmenos" aria-label="Menos">−</button><span class="num">${s.q}</span><button data-act="qmas" aria-label="Más">+</button></div>
-        <button class="btn acc" data-act="comprar" ${disp ? '' : 'data-need="1"'}>Agregar al carrito</button>
+        <button class="btn block buy-b ${listo ? '' : 'off'}" data-act="comprar">${btnTxt}</button>
       </div>
-      <div class="buy">${wa ? `<a class="btn wa block" target="_blank" rel="noopener" href="${esc(wa)}">${ICON.wa.replace('<svg', '<svg width="20" height="20"')} Consultar por WhatsApp</a>` : ''}<button class="btn ghost" data-act="compartir">Compartir</button><button class="btn ghost" data-act="fav" data-p="${esc(p.id)}" aria-pressed="${st.fav.includes(p.id)}">${st.fav.includes(p.id) ? '♥ Guardado' : '♡ Guardar'}</button></div>
+      ${wa ? `<a class="btn ghost block" target="_blank" rel="noopener" href="${esc(wa)}">${ICON.wa.replace('<svg', '<svg width="18" height="18"')} Consultar por WhatsApp</a>` : ''}
       <div class="acc-d">
-        ${p.descripcion ? `<details open><summary>Descripción</summary><div class="b">${esc(p.descripcion)}</div></details>` : ''}
-        <details><summary>Retiro y envíos</summary><div class="b">Retiro gratis en ${esc(sucN(st.suc))}. Delivery en la ciudad desde ${money(((aj('envio') || {}).delivery || {})[st.suc] || 0)}. ${esc((aj('envio') || {}).nacional_texto || '')} Tu pedido queda reservado ${hold} horas mientras pagas.</div></details>
+        <details><summary>Envíos a todo Bolivia</summary><div class="b">Retiro gratis en ${esc(sucN(st.suc))}. Delivery en la ciudad desde ${money((e.delivery || {})[st.suc] || 0)}${e.gratis_desde > 0 ? ` (gratis desde ${money(e.gratis_desde)})` : ''}. ${esc(e.nacional_texto || DEF.envio.nacional_texto)}</div></details>
+        <details><summary>${pg.contraentrega ? 'Pago contra entrega disponible' : 'Formas de pago'}</summary><div class="b">Paga con ${[pg.qr && 'QR', pg.transferencia && 'transferencia', pg.contraentrega && 'efectivo al recibir (delivery en tu ciudad)', pg.tienda && 'pago al retirar en tienda'].filter(Boolean).join(', ')}. Tu pedido queda reservado ${hold} horas mientras pagas.</div></details>
         <details><summary>Cambios</summary><div class="b">${esc(aj('cambios_texto'))}</div></details>
         ${p.guia ? `<details id="guia"><summary>Guía de tallas</summary><div class="b"><a href="${esc(foto(p.guia))}" target="_blank" rel="noopener"><img class="guia-img" src="${esc(foto(p.guia))}" alt="Guía de tallas de ${esc(cap(p.modelo))}" loading="lazy"></a><p class="hint">Toca la imagen para verla más grande.</p></div></details>` : ''}
       </div>
-    </div>`;
+    </div>
+    <div class="pdp-bar"><div><b>${esc(p.modelo)}</b><span>${money(p.precio)}${s.t ? ' · ' + esc(s.t) : ''}${s.c && cs.length > 1 ? ' · ' + esc(s.c) : ''}</span></div><button class="btn ${listo ? '' : 'off'}" data-act="comprar">${listo ? 'Agregar' : 'Elige talla'}</button></div>`;
   const ld = $('#ld');
   if (ld) ld.textContent = JSON.stringify({
     '@context': 'https://schema.org', '@type': 'Product', name: cap(p.modelo), brand: cap(p.marca), category: p.categoria,
@@ -352,6 +366,7 @@ function pintarCajon() {
     <p class="hint" style="margin:0">El envío y los descuentos se calculan al finalizar.</p>
     <a class="btn acc block" href="#/checkout" data-act="cerrar" ${hayInvalidas || !sub ? 'aria-disabled="true" style="opacity:.4;pointer-events:none"' : ''}>Finalizar compra</a>`;
 }
+function cerrarMenu() { const m = $('#mmenu'); if (m) m.classList.remove('on'); }
 function abrirCajon() { pintarCajon(); $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); }
 function cerrarCajon() { $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); }
 
@@ -534,37 +549,50 @@ function redes() {
   return l.length ? `<div class="soc">${l.map(([k, n]) => `<a target="_blank" rel="noopener" href="${esc(r[k])}">${n}</a>`).join('')}</div>` : '';
 }
 function pintarNav() {
-  const n = $('#nav'); if (!n) return;
-  const cats = [...new Set(st.items.map((p) => p.categoria))].sort();
+  const n = $('#nav'); const m = $('#mnav'); if (!n) return;
+  const cats = [...new Set(st.items.map((p) => p.categoria))].map((c) => ({ c, n: st.items.filter((p) => p.categoria === c).length })).sort((a, b) => b.n - a.n).map((x) => x.c);
   const hay = st.items.some(enOferta);
-  n.innerHTML = '<a href="#/tienda">Ver todo</a><a href="#/tienda?o=nuevo">New arrivals</a>' +
-    cats.map((c) => `<a href="#/tienda?cat=${encodeURIComponent(c)}">${esc(c)}</a>`).join('') +
+  const h = location.hash;
+  const cur = (href) => (h === href ? ' aria-current="page"' : '');
+  n.innerHTML = `<a href="#/tienda"${cur('#/tienda')}>Shop</a><a href="#/tienda?o=nuevo"${cur('#/tienda?o=nuevo')}>New</a>` +
+    cats.slice(0, 3).map((c) => `<a href="#/tienda?cat=${encodeURIComponent(c)}"${cur('#/tienda?cat=' + encodeURIComponent(c))}>${esc(plural(c))}</a>`).join('') +
     (hay ? '<a class="hot" href="#/tienda?oferta=1">Ofertas</a>' : '');
+  const fs = $('#fshop');
+  if (fs) fs.innerHTML = `<h3>Shop</h3><a href="#/tienda?o=nuevo">New arrivals</a>${cats.slice(0, 6).map((c) => `<a href="#/tienda?cat=${encodeURIComponent(c)}">${esc(plural(c))}</a>`).join('')}<a href="#/tienda">Shop all</a>`;
+  if (m) m.innerHTML = `<a href="#/tienda">Shop all</a><a href="#/tienda?o=nuevo">New arrivals</a>${cats.map((c) => `<a href="#/tienda?cat=${encodeURIComponent(c)}">${esc(plural(c))}</a>`).join('')}${hay ? '<a class="hot" href="#/tienda?oferta=1">Ofertas</a>' : ''}
+    <hr><a href="#/favoritos">Favoritos</a><a href="#/seguimiento">Seguir mi pedido</a><a href="#/info/envios">Envíos</a><a href="#/info/contacto">Contacto</a>
+    <button class="suc-m" data-act="suc">${ICON.pin} ${esc(sucN(st.suc))} · Cambiar</button>`;
 }
 function estructura() {
   const nombre = aj('nombre');
   document.body.innerHTML = `
   <div class="bar"><span>${esc(aj('anuncio'))}</span></div>
-  <header class="head"><div class="wrap head-in">
-    <form class="search" id="sform" role="search">${ICON.search}<input type="search" id="q" placeholder="Buscar" aria-label="Buscar"></form>
+  <header class="head"><div class="head-in">
+    <button class="ic burger" data-act="menu" aria-label="Abrir menú">${ICON.menu}</button>
+    <nav class="nav" id="nav" aria-label="Principal"></nav>
     <a class="logo" href="#/" aria-label="${esc(nombre)} inicio">DUNNO</a>
     <div class="head-r">
-      <button class="suc" data-act="suc" aria-label="Cambiar sucursal">📍 ${esc(sucN(st.suc))}</button>
-      <a class="ic" href="#/favoritos" aria-label="Favoritos">${ICON.heart}</a>
+      <button class="suc" data-act="suc" aria-label="Cambiar sucursal">${ICON.pin}<span>${esc(sucN(st.suc))}</span></button>
+      <button class="ic" data-act="buscar" aria-label="Buscar">${ICON.search}</button>
+      <a class="ic hide-s" href="#/favoritos" aria-label="Favoritos">${ICON.heart}</a>
       <button class="ic" data-act="abrir" aria-label="Abrir carrito">${ICON.bag}<span class="badge" id="cbadge" data-n="0"></span></button>
     </div>
   </div>
-  <nav class="nav" id="nav" aria-label="Principal"></nav>
-  <form class="msearch" id="msform" role="search"><input type="search" id="mq" placeholder="Buscar prendas" aria-label="Buscar"></form></header>
+  <form class="sbar" id="sform" role="search"><div class="wrap">${ICON.search}<input type="search" id="q" placeholder="Buscar modelo, marca o categoría" aria-label="Buscar" autocomplete="off"><button type="button" class="ic" data-act="buscar" aria-label="Cerrar búsqueda">${ICON.x}</button></div></form></header>
   <main id="app" tabindex="-1"></main>
+  <section class="manif2"><div class="wrap"><span class="kick">Dunno / Bolivia</span><p class="big">Diseñado para<br>moverte a tu manera.</p>
+    <p class="mf-t">${(aj('envio') || {}).gratis_desde > 0 ? `Delivery gratis desde ${money((aj('envio') || {}).gratis_desde)} en tu ciudad. ` : ''}Retira gratis en Tarija, Cochabamba o Santa Cruz, o recíbelo en tu casa.</p>
+    ${wapp() ? `<a class="btn light" target="_blank" rel="noopener" href="${esc(waLink('Hola, quiero consultar por una prenda de la tienda.'))}">${ICON.wa.replace('<svg', '<svg width="18" height="18"')} Escríbenos por WhatsApp</a>` : ''}</div></section>
   <footer class="foot"><div class="wrap"><div class="foot-g">
-    <div><a class="logo" href="#/">DUNNO</a><p>${esc(aj('horarios'))}</p>${redes()}</div>
-    <div><h3>Comprar</h3><a href="#/tienda?o=nuevo">Novedades</a><a href="#/tienda">Todo</a><a href="#/tienda?oferta=1">Ofertas</a><a href="#/favoritos">Favoritos</a></div>
+    <div><a class="logo" href="#/">DUNNO</a><p>Streetwear en Bolivia. ${esc(aj('horarios'))}</p>${redes()}</div>
+    <div id="fshop"><h3>Shop</h3></div>
     <div><h3>Ayuda</h3><a href="#/info/envios">Envíos y retiro</a><a href="#/info/pagos">Formas de pago</a><a href="#/info/cambios">Cambios</a><a href="#/seguimiento">Seguir mi pedido</a></div>
     <div><h3>Sucursales</h3>${SUCS.map((s) => `<a href="#/info/contacto">${s.n}</a>`).join('')}</div>
-  </div><div class="pay-logos" aria-label="Formas de pago"><span>QR</span><span>Transferencia</span><span>Contra entrega</span><span>Pago en tienda</span></div><small>© ${new Date().getFullYear()} ${esc(nombre)}. Precios en bolivianos (Bs).</small></div></footer>
+  </div><div class="pay-logos" aria-label="Formas de pago"><span>QR</span><span>Transferencia</span><span>Contra entrega</span><span>Pago en tienda</span></div>
+  <div class="foot-b"><small>© ${new Date().getFullYear()} ${esc(nombre)}</small><small>Bolivia · Precios en bolivianos</small></div></div></footer>
   <div class="scrim" id="scrim" data-act="cerrar"></div>
-  <aside class="drawer" id="drawer" aria-label="Carrito"><div class="dr-h"><h2>Tu carrito</h2><button class="ic" data-act="cerrar" aria-label="Cerrar">✕</button></div><div class="dr-b" id="dr-b"></div><div class="dr-f" id="dr-f"></div></aside>
+  <aside class="drawer" id="drawer" aria-label="Carrito"><div class="dr-h"><h2>Tu carrito</h2><button class="ic" data-act="cerrar" aria-label="Cerrar">${ICON.x}</button></div><div class="dr-b" id="dr-b"></div><div class="dr-f" id="dr-f"></div></aside>
+  <aside class="mmenu" id="mmenu" aria-label="Menú"><div class="dr-h"><a class="logo" href="#/" data-act="cerrar">DUNNO</a><button class="ic" data-act="cerrar" aria-label="Cerrar">${ICON.x}</button></div><nav id="mnav"></nav></aside>
   <div class="toast" id="toast" role="status"></div>
   <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mt"></div>
   <script type="application/ld+json" id="ld"></script>`;
@@ -574,14 +602,15 @@ function estructura() {
 }
 function modalSucursal(obligatorio) {
   const m = $('#modal');
-  m.innerHTML = `<div class="modal-b"><h2 id="mt">Elige tu sucursal</h2><p class="muted">Cada sucursal tiene su propio stock. Te mostramos solo las prendas y tallas que quedan en la que elijas; ahí retiras o desde ahí te enviamos.</p>
-    <div class="pick">${SUCS.map((s) => { const dir = (st.aj.direcciones || {})[s.id]; return `<button data-act="elegir" data-s="${s.id}"><span>${s.n}${dir ? `<small style="display:block;margin-top:2px">${esc(dir)}</small>` : ''}</span><small>${st.suc === s.id ? 'La última que elegiste' : 'Ver su stock'}</small></button>`; }).join('')}</div>
-    ${obligatorio ? '' : '<p style="text-align:center;margin-top:14px"><button class="btn ghost sm" data-act="cerrarm">Cancelar</button></p>'}</div>`;
+  m.innerHTML = `<div class="modal-b"><div class="m-ic">${ICON.pin}</div><h2 id="mt">Selecciona tu sucursal</h2><p class="muted">Cada sucursal tiene su propio stock: te mostramos solo lo que hay en la que elijas.</p>
+    <div class="pick">${SUCS.map((s) => { const dir = (st.aj.direcciones || {})[s.id]; return `<button data-act="elegir" data-s="${s.id}" aria-pressed="${st.suc === s.id}"><span><b>${s.n}</b>${dir ? `<small>${esc(dir)}</small>` : ''}</span><i class="rd"></i></button>`; }).join('')}</div>
+    <p class="m-f">${obligatorio ? 'Selecciona una opción para continuar' : '<button class="lnk" data-act="cerrarm">Cancelar</button>'}</p></div>`;
   m.classList.add('on');
 }
 
 async function ruta() {
   clearInterval(ordTimer);
+  cerrarMenu(); const sc = $('#scrim'); if (sc && !$('#drawer.on')) sc.classList.remove('on'); const hd = $('.head'); if (hd) hd.classList.remove('srch');
   pintarNav();
   window.scrollTo(0, 0);
   document.title = 'Dunno Clothing · Tienda online de streetwear en Bolivia';
@@ -611,8 +640,11 @@ async function ruta() {
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act;
-  if (a === 'abrir') abrirCajon();
-  else if (a === 'cerrar') cerrarCajon();
+  if (a === 'abrir') { cerrarMenu(); abrirCajon(); }
+  else if (a === 'menu') { pintarNav(); $('#mmenu').classList.add('on'); $('#scrim').classList.add('on'); }
+  else if (a === 'buscar') { const h = $('.head'); h.classList.toggle('srch'); if (h.classList.contains('srch')) setTimeout(() => $('#q').focus(), 50); }
+  else if (a === 'qadd') { e.preventDefault(); const p = st.byId.get(el.dataset.p); agregar(el.dataset.p, el.dataset.t, el.dataset.c, 1); toast(`${cap(p.modelo)} · ${el.dataset.t}${el.dataset.c ? ' · ' + el.dataset.c : ''} agregado`); abrirCajon(); }
+  else if (a === 'cerrar') { cerrarCajon(); cerrarMenu(); }
   else if (a === 'suc') modalSucursal(false);
   else if (a === 'cerrarm') $('#modal').classList.remove('on');
   else if (a === 'elegir') {
@@ -624,7 +656,7 @@ document.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
     const p = st.byId.get(el.dataset.p); const f = p && fcFoto(p, el.dataset.c);
     const card = el.closest('.card');
-    if (f && card) { const im = card.querySelector('img.im1'); if (im) im.src = foto(f); const hr = '#/p/' + p.id + '?c=' + encodeURIComponent(el.dataset.c); card.querySelectorAll('a').forEach((x) => { x.href = hr; }); card.querySelectorAll('.sc').forEach((x) => x.classList.toggle('on', x === el)); }
+    if (f && card) { const im = card.querySelector('img.im1'); if (im) im.src = foto(f); const hr = '#/p/' + p.id + '?c=' + encodeURIComponent(el.dataset.c); card.querySelectorAll('a').forEach((x) => { x.href = hr; }); card.querySelectorAll('.sc').forEach((x) => x.classList.toggle('on', x === el)); const qt = card.querySelector('.qa-t'); if (qt) qt.innerHTML = qaBotones(p, el.dataset.c); const qc = card.querySelector('.qa-c'); if (qc) qc.textContent = el.dataset.c; }
   }
   else if (a === 'fav') {
     e.preventDefault();
