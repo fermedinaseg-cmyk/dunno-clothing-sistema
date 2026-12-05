@@ -3,6 +3,7 @@
 //  POST /pago-qr           {accion:"crear",  codigo, telefono}  -> QR del pedido (lo crea una sola vez)
 //  POST /pago-qr           {accion:"estado", codigo, telefono}  -> consulta al banco y confirma si ya pagó
 //  POST /pago-qr           {accion:"revisar"} + token           -> revisa pagos pendientes y anula QR vencidos
+//  POST /pago-qr           {accion:"probar"} + token            -> prueba la conexión con el banco (sin QR)
 //  POST /pago-qr/notify    aviso de pago del banco + token      -> confirma el pedido
 //
 // Variables (Supabase > Edge Functions > Secrets): BANECO_URL, BANECO_USUARIO, BANECO_CLAVE,
@@ -125,6 +126,16 @@ async function revisar() {
   return json(out);
 }
 
+// Prueba de conexión con el banco: entra a la API y cifra la cuenta, sin generar ningún QR
+async function probar() {
+  const b = bancoListo();
+  const host = new URL(env('BANECO_URL')).host;
+  const pasos: Record<string, string> = { ambiente: host.startsWith('apimktdesa') ? 'pruebas (certificación)' : 'producción' };
+  try { await b.cifrar('prueba'); pasos.cifrado = 'ok'; } catch (e) { pasos.cifrado = 'error: ' + (e as Error).message; return json({ ok: false, ...pasos }); }
+  try { await b.obtenerToken(); pasos.ingreso = 'ok'; } catch (e) { pasos.ingreso = 'error: ' + (e as Error).message; return json({ ok: false, ...pasos }); }
+  return json({ ok: true, ...pasos });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
@@ -134,6 +145,7 @@ Deno.serve(async (req) => {
     const codigo = String(body.codigo || '').trim().toUpperCase();
     const telefono = String(body.telefono || '').trim();
     if (body.accion === 'revisar') return tokenValido(req) ? await revisar() : json({ error: 'No autorizado' }, 401);
+    if (body.accion === 'probar') return tokenValido(req) ? await probar() : json({ error: 'No autorizado' }, 401);
     if (!/^DN-[A-Z0-9]{6}$/.test(codigo) || !telefono) return json({ error: 'Faltan el código y el celular del pedido' }, 400);
     if (body.accion === 'crear') return await crear(codigo, telefono);
     if (body.accion === 'estado') return await estado(codigo, telefono);
