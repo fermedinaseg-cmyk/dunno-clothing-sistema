@@ -46,7 +46,7 @@ jobs:
           for k in BANECO_URL BANECO_USUARIO BANECO_CLAVE BANECO_AES_KEY BANECO_CUENTA PAGOS_TOKEN; do
             v="${!k}"; if [ -n "$v" ]; then args+=("$k=$v"); fi
           done
-          if [ ${#args[@]} -gt 0 ]; then supabase secrets set --project-ref "$REF" "${args[@]}"; else echo "Sin claves del banco en GitHub: se usan las guardadas en Supabase."; fi
+          if [ ${#args[@]} -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "${args[@]}"; else echo "Sin claves del banco en GitHub: se usan las guardadas en Supabase."; fi
       - name: Publicar la función pago-qr
         if: env.LISTO == '1'
-        run: supabase functions deploy pago-qr --project-ref "$REF" --no-verify-jwt
+        run: supabase functions deploy pago-qr --yes --project-ref "$REF" --no-verify-jwt
