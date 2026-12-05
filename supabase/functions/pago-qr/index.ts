@@ -70,7 +70,7 @@ async function crear(codigo: string, telefono: string) {
   const g = await b.generarQR({
     transactionId: d.codigo,
     amount: Number(d.total),
-    description: `Dunno ${d.codigo}`,
+    description: `Dunno Clothing - ${d.codigo}`, // motivo que ve quien paga (máx. 60)
     dueDate: fechaBolivia(d.vence),
     branchCode: SUCURSAL[d.sucursal],
   });
