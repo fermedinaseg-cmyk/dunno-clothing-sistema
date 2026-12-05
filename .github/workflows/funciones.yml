@@ -31,7 +31,7 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: env.LISTO == '1'
         with:
-          version: latest
+          version: 3.5.0
       - name: Guardar las claves del banco en Supabase
         if: env.LISTO == '1'
         env:
