@@ -388,3 +388,15 @@ table.it td:last-child{text-align:right}
 .m-f{margin:16px 0 0;font-size:12px;color:var(--ink-3)}
 .skel{background:linear-gradient(90deg,var(--mist) 25%,#fafaf8 50%,var(--mist) 75%);background-size:200% 100%;animation:sk 1.2s infinite}
 @keyframes sk{to{background-position:-200% 0}}
+
+/* QR automático */
+.qr-auto{text-align:center}
+.qr-auto h2{font-size:clamp(30px,4vw,44px);font-weight:900;text-transform:uppercase;letter-spacing:-.04em;margin:6px 0 14px}
+.qr-w{display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0 10px}
+.qr-auto img.qr{width:min(280px,80vw);border:0;margin:0}
+.qr-load{width:min(280px,80vw);aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--mist);font:600 13px var(--f-b);color:var(--ink-3)}
+.qr-pasos{text-align:left;max-width:420px;margin:12px auto;padding-left:20px;color:var(--ink-2);font-size:14px}
+.qr-pasos li{margin:4px 0}
+.dot-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;animation:pl 1.4s infinite}
+@keyframes pl{50%{opacity:.25}}
+.qr-auto .err-box,.qr-auto pre{text-align:left}

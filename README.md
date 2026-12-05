@@ -110,9 +110,45 @@ https://fermedinaseg-cmyk.github.io/dunno-clothing-sistema/
 - Los vendedores no ven los pedidos online: los atiende el dueño.
 
 **Lo que todavía no incluye** (se puede agregar después):
-- **Pago con tarjeta o QR automático.** Hoy el cobro es manual: tú confirmas cuando ves el dinero. Para cobrar solo con QR/tarjeta hay que contratar una pasarela boliviana (por ejemplo Libélula o PagosNet), que pide un contrato con tu empresa.
+- **Pago con tarjeta.** El QR ya puede confirmarse solo (ver *Pago con QR automático*); para tarjeta hay que contratar una pasarela.
 - **Avisos automáticos por correo o WhatsApp.** Hoy el aviso al dueño es dentro del sistema, y al cliente le escribes tú con el botón de WhatsApp.
 - **Cálculo automático del envío a otras ciudades.** Se coordina con el cliente.
+
+## Pago con QR automático (Banco Económico)
+
+El cliente paga con un **QR propio de su pedido, por el monto exacto**, desde la app de cualquier banco. Apenas paga, el pedido pasa solo a **Pagado**, la venta queda registrada y el cliente lo ve en su pantalla. No hace falta revisar comprobantes.
+
+Usa la **API Market del Banco Económico** (Pago Simple con QR). Las claves del banco se guardan solo en Supabase: nunca están en la página ni en el repositorio.
+
+### Cómo funciona
+1. El cliente confirma su pedido con "Pago con QR" y la tienda le muestra un QR de **un solo uso** y **monto fijo** (el banco rechaza pagos por otro monto).
+2. El banco avisa a la tienda cuando entra el pago. Además, mientras el cliente tiene abierta la página, la tienda consulta cada 4 segundos, y cada 10 minutos una tarea revisa los pagos pendientes, por si algún aviso se pierde.
+3. Solo se confirma si el QR es de ese pedido y el monto pagado es exactamente el total.
+4. Si el pedido vence o se cancela, su QR se anula en el banco.
+
+### Puesta en marcha (una sola vez)
+1. **Base de datos:** en Supabase abre **SQL Editor → New query**, pega todo [`supabase/pagos-qr.sql`](supabase/pagos-qr.sql) y toca **Run**.
+2. **Token de Supabase:** en Supabase entra a tu cuenta, **Account → Access Tokens → Generate new token**, y guárdalo en GitHub como secreto `SUPABASE_ACCESS_TOKEN` (**Settings → Secrets and variables → Actions → New repository secret**).
+3. **Claves del banco** (te las da tu Ejecutivo de Negocios), también como secretos de GitHub:
+
+   | Secreto | Qué es |
+   |---|---|
+   | `BANECO_URL` | Pruebas: `https://apimktdesa.baneco.com.bo/ApiGateway` · Producción: `https://apimkt.baneco.com.bo/ApiGateway` |
+   | `BANECO_USUARIO` | Usuario de la API |
+   | `BANECO_CLAVE` | Contraseña de la API (sin cifrar: se cifra sola con la API del banco) |
+   | `BANECO_AES_KEY` | Llave de encriptación AES que te da el banco |
+   | `BANECO_CUENTA` | Número de cuenta donde se abonan los cobros |
+   | `PAGOS_TOKEN` | Una clave larga inventada por ti (32 caracteres o más). Protege el aviso de pagos y la revisión |
+
+4. En GitHub abre **Actions → Publicar pago con QR → Run workflow**. Copia las claves a Supabase y publica la función.
+5. En el sistema, pestaña **Tienda online → Formas de pago**, activa **QR automático del Banco Económico** y guarda.
+6. **Aviso de pagos del banco:** pídele a tu Ejecutivo de Negocios que configure la notificación de pagos con:
+   - URL: `https://TU-PROYECTO.supabase.co/functions/v1/pago-qr/notify`
+   - Autorización **Bearer Token**: el mismo valor de `PAGOS_TOKEN`.
+
+En el ambiente de pruebas los QR no se pueden pagar con apps reales: para simular un pago se manda la imagen del QR por correo al personal del banco. Para pasar a producción cambia `BANECO_URL` y las claves por las de producción y vuelve a correr **Publicar pago con QR**.
+
+Si algo falla al generar el QR, la tienda le ofrece al cliente pagar por transferencia y subir su comprobante, como antes.
 
 ## Agregar vendedores
 1. Supabase → **Authentication → Users → Add user** (correo, contraseña y *Auto Confirm User*).
@@ -154,6 +190,8 @@ web/                 La página (HTML, CSS y JavaScript sin compilar)
   js/store.js        Conexión con Supabase (datos, sesión, fotos)
 supabase/schema.sql  Tablas, permisos, stock y funciones (registrar_venta, catalogo_publico)
 supabase/tienda.sql  Pedidos de la tienda online (crear_pedido, consultar_pedido, pedido_cambiar_estado…)
+supabase/pagos-qr.sql  Pago con QR automático (confirmación de pagos, solo para el servidor)
+supabase/functions/pago-qr/  Función del servidor que habla con el Banco Económico
 seed/                Datos iniciales: productos, inventario, historial y fotos
 scripts/seed.mjs     Carga los datos iniciales en Supabase
 .github/workflows/   Publicar sitio · Cargar datos iniciales · Mantener activo

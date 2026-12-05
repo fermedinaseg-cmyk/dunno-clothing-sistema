@@ -384,7 +384,7 @@ function costoEnvio(sub, desc) {
 function metodosDisponibles() {
   const pg = Object.assign({}, DEF.pagos, aj('pagos') || {});
   const m = [];
-  if (pg.qr) m.push({ id: 'qr', t: 'Pago con QR', d: 'Escanea el QR desde la app de tu banco y envía tu comprobante.' });
+  if (pg.qr) m.push({ id: 'qr', t: 'Pago con QR', d: pg.qr_auto ? 'Te mostramos un QR por el monto exacto. Pagas desde la app de cualquier banco y se confirma solo.' : 'Escanea el QR desde la app de tu banco y envía tu comprobante.' });
   if (pg.transferencia) m.push({ id: 'transferencia', t: 'Transferencia bancaria', d: 'Te mostramos nuestra cuenta al confirmar el pedido.' });
   if (pg.contraentrega && co.tipo === 'delivery') m.push({ id: 'contraentrega', t: 'Pago contra entrega', d: 'Pagas en efectivo cuando recibes tu pedido.' });
   if (pg.tienda && co.tipo === 'retiro') m.push({ id: 'tienda', t: 'Pagar en tienda', d: `Pagas al retirar en ${sucN(st.suc)}. Guardamos tu pedido ${aj('hold_horas')} horas.` });
@@ -485,7 +485,13 @@ function htmlPedido(o) {
   const dir = ((st.aj.direcciones || {})[o.sucursal]) || '';
   let pago = '';
   if (!cancelado && o.estado === 'pendiente' && !vencido) {
-    if (m === 'qr' || m === 'transferencia') {
+    if (m === 'qr' && (aj('pagos') || {}).qr_auto) {
+      pago = `<div class="pay-box qr-auto" id="qrbox" data-c="${esc(o.codigo)}"><span class="kick">Pago con QR · se confirma solo</span><h2>Paga <span class="nt">${money(o.total)}</span></h2>
+        <div class="qr-w" id="qrimg">${o.pago.qr ? qrImgHtml(o.pago.qr, o.codigo) : '<div class="qr-load">Generando tu QR…</div>'}</div>
+        <ol class="qr-pasos"><li>Abre la app de <b>cualquier banco</b> y elige pagar con QR.</li><li>Escanea este código${'ontouchstart' in window ? ' o guárdalo y súbelo desde tu galería' : ''}.</li><li>Listo: tu pedido se confirma solo en segundos. No necesitas enviar comprobante.</li></ol>
+        <p class="hint" id="qrmsg"><span class="dot-live"></span> Esperando tu pago…</p>
+        <p class="timer">El QR vale hasta ${new Date(o.vence).toLocaleString('es-BO', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</p></div>`;
+    } else if (m === 'qr' || m === 'transferencia') {
       pago = `<div class="pay-box"><h2 style="font-size:20px">Realiza tu pago de ${money(o.total)}</h2>
         ${m === 'qr' && st.aj.qr_foto ? `<img class="qr" src="${esc(foto(st.aj.qr_foto))}" alt="Código QR para pagar">` : ''}
         ${m === 'transferencia' || !st.aj.qr_foto ? `<pre>${esc(st.aj.banco || 'Escríbenos por WhatsApp y te enviamos los datos de pago.')}</pre>` : ''}
@@ -501,7 +507,7 @@ function htmlPedido(o) {
   }
   return `<div class="wrap"><div class="ord">
     ${cancelado ? '' : `<div class="ok-badge" aria-hidden="true">${ICON.check}</div>`}
-    <h1>${cancelado ? 'Pedido cancelado' : vencido ? 'Pedido vencido' : o.estado === 'pendiente' ? '¡Recibimos tu pedido!' : 'Tu pedido'}</h1>
+    <h1>${cancelado ? 'Pedido cancelado' : vencido ? 'Pedido vencido' : o.estado === 'pendiente' ? '¡Recibimos tu pedido!' : o.estado === 'pagado' ? '¡Pago confirmado!' : 'Tu pedido'}</h1>
     <p>Código de seguimiento: <span class="code" id="codetxt">${esc(o.codigo)}</span> <button class="btn ghost sm" data-act="copiar" data-v="${esc(o.codigo)}">Copiar</button></p>
     ${cancelado ? '<p>Este pedido fue cancelado y las prendas volvieron a la tienda.</p>' : vencido ? '<p>No recibimos el pago a tiempo y liberamos las prendas. Si todavía las quieres, haz un nuevo pedido o escríbenos.</p>'
     : `<ol class="steps" aria-label="Estado del pedido">${PASOS.map((p, i) => `<li class="${i < idx ? 'done' : i === idx ? 'done now' : ''}">${p[1]}</li>`).join('')}</ol>`}
@@ -517,9 +523,60 @@ function htmlPedido(o) {
       ${o.estado === 'pendiente' && !vencido ? '<button class="btn ghost" data-act="cancelar" data-c="' + esc(o.codigo) + '">Cancelar pedido</button>' : ''}</div>
   </div></div>`;
 }
+// ---------- QR automático (Banco Económico, vía la función del servidor pago-qr) ----------
+const qrImgHtml = (b64, codigo) => `<img class="qr" src="data:image/png;base64,${esc(b64)}" alt="Código QR para pagar el pedido ${esc(codigo)}"><a class="lnk" download="QR-${esc(codigo)}.png" href="data:image/png;base64,${esc(b64)}">Guardar QR en el celular</a>`;
+async function apiPago(accion, codigo) {
+  const tel = SS.get('dn_t_' + codigo, null);
+  const r = await fetch(`${BASE}/functions/v1/pago-qr`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
+    body: JSON.stringify({ accion, codigo, telefono: tel }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'No se pudo conectar con el banco');
+  return j;
+}
+let qrLoop = null;
+function activarQr() {
+  const box = $('#qrbox');
+  if (!box) { clearTimeout(qrLoop && qrLoop.t); qrLoop = null; return; }
+  const codigo = box.dataset.c;
+  if (qrLoop && qrLoop.codigo === codigo) return;
+  clearTimeout(qrLoop && qrLoop.t);
+  const loop = qrLoop = { codigo, t: 0, fallos: 0 };
+  const sigue = () => qrLoop === loop && location.hash === '#/pedido/' + codigo;
+  const msg = (h) => { const m = $('#qrmsg'); if (m) m.innerHTML = h; };
+  const consultar = async () => {
+    if (!sigue()) return;
+    if (!document.hidden) {
+      try {
+        const r = await apiPago('estado', codigo);
+        loop.fallos = 0;
+        if (r.estado && r.estado !== 'pendiente') { toast(r.estado === 'pagado' ? '¡Pago recibido!' : 'Tu pedido cambió de estado'); qrLoop = null; ruta(); return; }
+      } catch (e) { loop.fallos++; if (loop.fallos > 3) msg('No pudimos consultar el pago. Si ya pagaste, espera un momento: se confirma solo.'); }
+    }
+    loop.t = setTimeout(consultar, 4000);
+  };
+  (async () => {
+    if (!box.querySelector('img.qr')) {
+      try {
+        const r = await apiPago('crear', codigo);
+        if (r.estado && r.estado !== 'pendiente') { qrLoop = null; ruta(); return; }
+        const w = $('#qrimg'); if (w && r.qr) w.innerHTML = qrImgHtml(r.qr, codigo);
+      } catch (e) {
+        qrLoop = null;
+        const w = $('#qrimg');
+        if (w) w.innerHTML = `<div class="err-box">No pudimos generar tu QR ahora (${esc(e.message)}).</div><p>Puedes pagar por transferencia:</p><pre>${esc(st.aj.banco || 'Escríbenos por WhatsApp y te enviamos los datos de pago.')}</pre><input type="file" id="comp" accept="image/*" class="sr"><label for="comp" class="btn">Subir comprobante</label> <button class="btn ghost" data-act="qrretry">Reintentar QR</button>`;
+        msg('');
+        return;
+      }
+    }
+    loop.t = setTimeout(consultar, 3000);
+  })();
+}
 async function refrescarPedido(codigo, tel) {
   const { data: o } = await sb.rpc('consultar_pedido', { p_codigo: codigo, p_telefono: tel });
-  if (o && location.hash === '#/pedido/' + codigo && !document.activeElement.matches('input,textarea')) { app().innerHTML = htmlPedido(o); }
+  if (o && location.hash === '#/pedido/' + codigo && !document.activeElement.matches('input,textarea')) { app().innerHTML = htmlPedido(o); activarQr(); }
 }
 function vistaBuscar(codigo, msg) {
   return `<div class="wrap"><div class="lookup"><h1 style="font-size:36px;text-transform:uppercase;font-weight:800;margin-bottom:12px">Seguir mi pedido</h1>
@@ -628,7 +685,7 @@ async function ruta() {
     else if (parts[0] === 'p') { set(vistaProducto(decodeURIComponent(parts[1] || ''), qs)); pintarPdp(); }
     else if (parts[0] === 'favoritos') { set(vistaFavoritos()); }
     else if (parts[0] === 'checkout') { set(vistaCheckout()); }
-    else if (parts[0] === 'pedido') { set('<div class="wrap"><div class="empty"><p>Cargando tu pedido…</p></div></div>'); set(await vistaPedido(parts[1].toUpperCase())); }
+    else if (parts[0] === 'pedido') { set('<div class="wrap"><div class="empty"><p>Cargando tu pedido…</p></div></div>'); set(await vistaPedido(parts[1].toUpperCase())); activarQr(); }
     else if (parts[0] === 'seguimiento') { set(vistaBuscar('')); }
     else if (parts[0] === 'info') { set(vistaInfo(parts[1])); }
     else { set(vistaHome()); }
@@ -682,6 +739,7 @@ document.addEventListener('click', async (e) => {
     if (!stockDe(p, s.t, s.c)) return toast('Esa combinación está agotada');
     agregar(s.id, s.t, s.c, s.q); abrirCajon();
   }
+  else if (a === 'qrretry') { qrLoop = null; ruta(); }
   else if (a === 'compartir') { const u = location.href; if (navigator.share) { try { await navigator.share({ title: document.title, url: u }); } catch (er) { /* cancelado */ } } else { try { await navigator.clipboard.writeText(u); toast('Enlace copiado'); } catch (er) { toast(u); } } }
   else if (a === 'guia') { e.preventDefault(); const d = $('#guia'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
   else if (a === 'cq') { const l = st.cart[+el.dataset.i]; const ls = lineas()[+el.dataset.i]; const n = l.q + +el.dataset.d; if (n < 1) return; if (n > Math.min(ls.disp, 5)) return toast('No hay más unidades'); l.q = n; guardarCarrito(); pintarCajon(); }
