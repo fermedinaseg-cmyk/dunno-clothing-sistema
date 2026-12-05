@@ -1,0 +1,20 @@
+name: Revisar pagos con QR
+# Cada 10 minutos: confirma pagos con QR que no llegaron por aviso del banco y anula los QR de pedidos vencidos.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          PAGOS_TOKEN: ${{ secrets.PAGOS_TOKEN }}
+        run: |
+          if [ -z "$PAGOS_TOKEN" ]; then echo "Pago con QR automático no configurado (falta PAGOS_TOKEN)."; exit 0; fi
+          curl -sS --fail-with-body -X POST "${SUPABASE_URL%/}/functions/v1/pago-qr" \
+            -H "Content-Type: application/json" -H "x-pagos-token: $PAGOS_TOKEN" -d '{"accion":"revisar"}'
