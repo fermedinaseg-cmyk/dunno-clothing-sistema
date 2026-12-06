@@ -131,6 +131,8 @@ declare
   v_nombre_p text;
   v_disp     int;
   v_pr       record;
+  v_old      record;
+  v_cancel   jsonb := '[]'::jsonb;
   v_metodos  jsonb := coalesce(v_cfg -> 'pagos', '{"qr":true,"transferencia":true,"contraentrega":true,"tienda":true}'::jsonb);
 begin
   if p_sucursal not in ('tarija', 'cochabamba', 'santacruz') then
@@ -165,17 +167,34 @@ begin
     raise exception 'El pago en tienda es solo para retiro en sucursal';
   end if;
 
-  -- Evita pedidos falsos repetidos
+
+  -- Una operación a la vez por sucursal (misma cerradura que las ventas en tienda)
+  perform pg_advisory_xact_lock(hashtext('venta:' || p_sucursal));
+
+  -- Si el cliente dejó pedidos anteriores sin pagar (QR o transferencia, sin comprobante),
+  -- se cancelan solos al hacer uno nuevo: sus prendas vuelven al stock y no se le pide terminarlos.
+  -- (Si igual llega el pago de uno de ellos, pago_qr_confirmar lo reactiva.)
+  for v_old in
+    select o.id, o.data ->> 'codigo' as codigo
+      from public.docs o
+     where o.coleccion = 'orders'
+       and public._tel(o.data -> 'cliente' ->> 'telefono') = v_tel
+       and o.data ->> 'estado' = 'pendiente'
+       and o.data -> 'pago' ->> 'metodo' in ('qr', 'transferencia')
+       and o.data -> 'pago' ->> 'comprobante' is null
+  loop
+    perform public._pedido_estado(v_old.id, 'cancelado', 'cliente: hizo un pedido nuevo');
+    v_cancel := v_cancel || to_jsonb(v_old.codigo);
+  end loop;
+
+  -- Evita pedidos falsos repetidos (pedidos para pagar al recibir o en tienda que siguen abiertos)
   if (select count(*) from public.docs
        where coleccion = 'orders'
          and public._tel(data -> 'cliente' ->> 'telefono') = v_tel
          and data ->> 'estado' = 'pendiente'
          and (data ->> 'ts')::bigint > v_now - 86400000) >= 3 then
-    raise exception 'Ya tienes pedidos pendientes de pago. Págalos o cancélalos antes de hacer otro';
+    raise exception 'Tienes varios pedidos por confirmar con este celular. Escríbenos por WhatsApp y te ayudamos';
   end if;
-
-  -- Una operación a la vez por sucursal (misma cerradura que las ventas en tienda)
-  perform pg_advisory_xact_lock(hashtext('venta:' || p_sucursal));
 
   v_nitems := 0;
   for r in
@@ -266,7 +285,7 @@ begin
   ));
 
   return jsonb_build_object('codigo', v_codigo, 'id', v_id, 'subtotal', v_sub, 'descuento', v_desc,
-                            'envio', v_envio, 'total', v_total, 'estado', 'pendiente');
+                            'envio', v_envio, 'total', v_total, 'estado', 'pendiente', 'cancelados', v_cancel);
 end;
 $$;
 revoke all on function public.crear_pedido(text, jsonb, jsonb, jsonb, text, text, text) from public;
@@ -326,7 +345,11 @@ as $$
            'total', o.data -> 'total',
            'entrega', o.data -> 'entrega',
            'pago', jsonb_build_object('metodo', o.data -> 'pago' ->> 'metodo',
-                                      'comprobante', (o.data -> 'pago' ->> 'comprobante') is not null),
+                                      'comprobante', (o.data -> 'pago' ->> 'comprobante') is not null,
+                                      'auto', coalesce((o.data -> 'pago' ->> 'auto')::boolean, false),
+                                      'qr', case when o.data ->> 'estado' = 'pendiente'
+                                                  and not coalesce((o.data -> 'pago' -> 'qr' ->> 'anulado')::boolean, false)
+                                                 then o.data -> 'pago' -> 'qr' -> 'img' end),
            'historial', o.data -> 'historial',
            'vence', (o.data ->> 'ts')::bigint
                     + coalesce((public._ajustes() ->> 'hold_horas')::numeric, 12) * 3600000
@@ -402,8 +425,10 @@ grant execute on function public.cancelar_pedido_cliente(text, text) to anon, au
 --   pendiente → pagado → preparando → enviado → entregado    (o cancelado)
 -- Al pagarse se registra la venta online (para el dashboard) sin descontar
 -- stock otra vez, porque el pedido ya lo estaba reservando.
--- ---------------------------------------------------------------------------
-create or replace function public.pedido_cambiar_estado(p_id text, p_estado text)
+-- -----------------------------------------------------------------------------
+-- Cambio de estado de un pedido (lo usan el dueño y el pago automático)
+-- -----------------------------------------------------------------------------
+create or replace function public._pedido_estado(p_id text, p_estado text, p_por text)
 returns jsonb
 language plpgsql security definer
 set search_path = public
@@ -415,9 +440,6 @@ declare
   v_pago   jsonb;
   v_venta  text;
 begin
-  if not public.es_admin() then
-    raise exception 'Solo el dueño puede cambiar el estado';
-  end if;
   if p_estado not in ('pendiente', 'pagado', 'preparando', 'enviado', 'entregado', 'cancelado') then
     raise exception 'Estado inválido';
   end if;
@@ -470,15 +492,31 @@ begin
   update public.docs
      set data = jsonb_set(jsonb_set(data, '{estado}', to_jsonb(p_estado)), '{historial}',
                 (data -> 'historial') || jsonb_build_array(
-                  jsonb_build_object('ts', v_now, 'estado', p_estado, 'por', auth.uid()::text)))
+                  jsonb_build_object('ts', v_now, 'estado', p_estado, 'por', p_por)))
    where coleccion = 'orders' and id = p_id
   returning data into o.data;
 
   return o.data;
 end;
 $$;
+revoke all on function public._pedido_estado(text, text, text) from public, anon, authenticated;
+
+-- El dueño sigue cambiando estados igual que antes
+create or replace function public.pedido_cambiar_estado(p_id text, p_estado text)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if not public.es_admin() then
+    raise exception 'Solo el dueño puede cambiar el estado';
+  end if;
+  return public._pedido_estado(p_id, p_estado, auth.uid()::text);
+end;
+$$;
 revoke all on function public.pedido_cambiar_estado(text, text) from public, anon;
 grant execute on function public.pedido_cambiar_estado(text, text) to authenticated;
+
 
 -- ---------------------------------------------------------------------------
 -- Comprobantes de pago: carpeta privada. Los clientes pueden subir su foto

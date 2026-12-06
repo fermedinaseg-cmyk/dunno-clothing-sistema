@@ -400,3 +400,9 @@ table.it td:last-child{text-align:right}
 .dot-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;animation:pl 1.4s infinite}
 @keyframes pl{50%{opacity:.25}}
 .qr-auto .err-box,.qr-auto pre{text-align:left}
+/* Mis pedidos */
+.mis{margin-bottom:36px}.mis h2{font-size:22px;text-transform:uppercase;font-weight:800;margin-bottom:10px}
+.mis-l{display:grid;gap:8px}.mis-i{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line,#e5e5e5);border-radius:10px;text-decoration:none;color:inherit}
+.mis-i:hover{border-color:currentColor}.mis-i span{display:grid;gap:2px;min-width:0}.mis-i small{color:var(--muted,#777);font-size:13px}
+.mis-i em{font-style:normal;font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;background:#f1f1f1;white-space:nowrap}
+.mis-i em.st-pendiente{background:#fff4d6;color:#7a5600}.mis-i em.st-pagado,.mis-i em.st-preparando,.mis-i em.st-enviado,.mis-i em.st-entregado{background:#e3f6e8;color:#1d6b35}.mis-i em.st-cancelado{background:#f3f3f3;color:#888}

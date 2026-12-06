@@ -450,6 +450,11 @@ async function confirmarPedido() {
   const mis = LS.get('dn_pedidos', []); mis.unshift({ codigo: data.codigo, tel, ts: Date.now() }); LS.set('dn_pedidos', mis.slice(0, 20));
   st.cart = []; guardarCarrito(); st.promo = null;
   co = Object.assign(coDef(), { nombre: co.nombre, telefono: co.telefono, email: co.email }); SS.set('dn_co', co);
+  const canc = (data.cancelados || []).filter((c) => c !== data.codigo);
+  if (canc.length) {
+    LS.set('dn_pedidos', LS.get('dn_pedidos', []).filter((x) => !canc.includes(x.codigo)));
+    setTimeout(() => toast(canc.length > 1 ? 'Cancelamos tus pedidos anteriores sin pagar' : `Cancelamos tu pedido anterior ${canc[0]} (no estaba pagado)`), 400);
+  }
   location.hash = '#/pedido/' + data.codigo;
 }
 
@@ -509,7 +514,7 @@ function htmlPedido(o) {
     ${cancelado ? '' : `<div class="ok-badge" aria-hidden="true">${ICON.check}</div>`}
     <h1>${cancelado ? 'Pedido cancelado' : vencido ? 'Pedido vencido' : o.estado === 'pendiente' ? '¡Recibimos tu pedido!' : o.estado === 'pagado' ? '¡Pago confirmado!' : 'Tu pedido'}</h1>
     <p>Código de seguimiento: <span class="code" id="codetxt">${esc(o.codigo)}</span> <button class="btn ghost sm" data-act="copiar" data-v="${esc(o.codigo)}">Copiar</button></p>
-    ${cancelado ? '<p>Este pedido fue cancelado y las prendas volvieron a la tienda.</p>' : vencido ? '<p>No recibimos el pago a tiempo y liberamos las prendas. Si todavía las quieres, haz un nuevo pedido o escríbenos.</p>'
+    ${cancelado ? `<p>${/pedido nuevo/.test(((o.historial || []).slice(-1)[0] || {}).por || '') ? 'Lo cancelamos porque hiciste un pedido nuevo con tu celular. Si ya habías pagado este, escríbenos y lo solucionamos.' : 'Este pedido fue cancelado y las prendas volvieron a la tienda.'}</p>` : vencido ? '<p>No recibimos el pago a tiempo y liberamos las prendas. Si todavía las quieres, haz un nuevo pedido o escríbenos.</p>'
     : `<ol class="steps" aria-label="Estado del pedido">${PASOS.map((p, i) => `<li class="${i < idx ? 'done' : i === idx ? 'done now' : ''}">${p[1]}</li>`).join('')}</ol>`}
     ${pago}
     <h2 style="font-size:20px;margin:24px 0 8px">Resumen</h2>
@@ -519,7 +524,7 @@ function htmlPedido(o) {
       <tr><td>Envío</td><td>${o.entrega.tipo === 'nacional' ? 'A coordinar' : o.envio ? money(o.envio) : 'Gratis'}</td></tr>
       <tr><td><b>Total</b></td><td><b>${money(o.total)}</b></td></tr></table>
     <p class="muted" style="margin-top:14px">${o.entrega.tipo === 'retiro' ? 'Retiro en ' + esc(sucN(o.sucursal)) : (o.entrega.tipo === 'delivery' ? 'Delivery a: ' : 'Envío a: ') + esc(o.entrega.direccion) + (o.entrega.ciudad ? ', ' + esc(o.entrega.ciudad) : '')}</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px"><a class="btn" href="#/tienda">Seguir comprando</a>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px"><a class="btn" href="#/tienda">Seguir comprando</a>${LS.get('dn_pedidos', []).length > 1 ? '<a class="btn ghost" href="#/seguimiento">Mis pedidos</a>' : ''}
       ${o.estado === 'pendiente' && !vencido ? '<button class="btn ghost" data-act="cancelar" data-c="' + esc(o.codigo) + '">Cancelar pedido</button>' : ''}</div>
   </div></div>`;
 }
@@ -578,8 +583,25 @@ async function refrescarPedido(codigo, tel) {
   const { data: o } = await sb.rpc('consultar_pedido', { p_codigo: codigo, p_telefono: tel });
   if (o && location.hash === '#/pedido/' + codigo && !document.activeElement.matches('input,textarea')) { app().innerHTML = htmlPedido(o); activarQr(); }
 }
+const EST_TXT = { pendiente: 'Esperando pago', pagado: 'Pagado', preparando: 'Preparando', enviado: 'Enviado', entregado: 'Entregado', cancelado: 'Cancelado' };
+// Pedidos hechos desde este celular/navegador: se pueden volver a abrir sin buscar el código.
+async function pintarMisPedidos() {
+  const box = $('#mis'); if (!box) return;
+  const mis = LS.get('dn_pedidos', []).slice(0, 10);
+  const r = await Promise.all(mis.map((x) => sb.rpc('consultar_pedido', { p_codigo: x.codigo, p_telefono: x.tel }).then((q) => q.data, () => null)));
+  const ok = r.map((o, i) => o && { o, tel: mis[i].tel }).filter(Boolean);
+  if (!$('#mis')) return;
+  if (!ok.length) { box.remove(); return; }
+  ok.forEach(({ o, tel }) => SS.set('dn_t_' + o.codigo, tel));
+  box.innerHTML = `<h2>Mis pedidos</h2><div class="mis-l">${ok.map(({ o }) => {
+    const venc = o.estado === 'pendiente' && Date.now() > o.vence;
+    const e = venc ? 'Vencido' : EST_TXT[o.estado] || o.estado;
+    return `<a class="mis-i" href="#/pedido/${esc(o.codigo)}"><span><b>${esc(o.codigo)}</b><small>${new Date(o.ts).toLocaleDateString('es-BO', { day: 'numeric', month: 'short' })} · ${o.items.reduce((a, i) => a + i.q, 0)} prenda${o.items.reduce((a, i) => a + i.q, 0) === 1 ? '' : 's'} · ${money(o.total)}</small></span><em class="st-${venc ? 'cancelado' : esc(o.estado)}">${esc(e)}</em></a>`;
+  }).join('')}</div>`;
+}
 function vistaBuscar(codigo, msg) {
-  return `<div class="wrap"><div class="lookup"><h1 style="font-size:36px;text-transform:uppercase;font-weight:800;margin-bottom:12px">Seguir mi pedido</h1>
+  setTimeout(pintarMisPedidos, 0);
+  return `<div class="wrap"><div class="lookup">${!codigo && !msg && LS.get('dn_pedidos', []).length ? '<div id="mis" class="mis"><p class="muted">Cargando tus pedidos…</p></div>' : ''}<h1 style="font-size:36px;text-transform:uppercase;font-weight:800;margin-bottom:12px">Seguir mi pedido</h1>
     ${msg ? `<div class="err-box">${esc(msg)}</div>` : ''}
     <form id="buscar"><div class="fld"><label for="b-cod">Código del pedido</label><input id="b-cod" placeholder="DN-XXXXXX" value="${esc(codigo || '')}" required style="text-transform:uppercase"></div>
     <div class="fld"><label for="b-tel">Celular con el que compraste</label><input id="b-tel" type="tel" inputmode="tel" required></div>
@@ -619,7 +641,7 @@ function pintarNav() {
   const fs = $('#fshop');
   if (fs) fs.innerHTML = `<h3>Shop</h3><a href="#/tienda?o=nuevo">New arrivals</a>${cats.slice(0, 6).map((c) => `<a href="#/tienda?cat=${encodeURIComponent(c)}">${esc(plural(c))}</a>`).join('')}<a href="#/tienda">Shop all</a>`;
   if (m) m.innerHTML = `<a href="#/tienda">Shop all</a><a href="#/tienda?o=nuevo">New arrivals</a>${cats.map((c) => `<a href="#/tienda?cat=${encodeURIComponent(c)}">${esc(plural(c))}</a>`).join('')}${hay ? '<a class="hot" href="#/tienda?oferta=1">Ofertas</a>' : ''}
-    <hr><a href="#/favoritos">Favoritos</a><a href="#/seguimiento">Seguir mi pedido</a><a href="#/info/envios">Envíos</a><a href="#/info/contacto">Contacto</a>
+    <hr><a href="#/favoritos">Favoritos</a><a href="#/seguimiento">${LS.get('dn_pedidos', []).length ? 'Mis pedidos' : 'Seguir mi pedido'}</a><a href="#/info/envios">Envíos</a><a href="#/info/contacto">Contacto</a>
     <button class="suc-m" data-act="suc">${ICON.pin} ${esc(sucN(st.suc))} · Cambiar</button>`;
 }
 function estructura() {
@@ -645,7 +667,7 @@ function estructura() {
   <footer class="foot"><div class="wrap"><div class="foot-g">
     <div><a class="logo" href="#/">DUNNO</a><p>Streetwear en Bolivia. ${esc(aj('horarios'))}</p>${redes()}</div>
     <div id="fshop"><h3>Shop</h3></div>
-    <div><h3>Ayuda</h3><a href="#/info/envios">Envíos y retiro</a><a href="#/info/pagos">Formas de pago</a><a href="#/info/cambios">Cambios</a><a href="#/seguimiento">Seguir mi pedido</a></div>
+    <div><h3>Ayuda</h3><a href="#/info/envios">Envíos y retiro</a><a href="#/info/pagos">Formas de pago</a><a href="#/info/cambios">Cambios</a><a href="#/seguimiento">Mis pedidos</a></div>
     <div><h3>Sucursales</h3>${SUCS.map((s) => `<a href="#/info/contacto">${s.n}</a>`).join('')}</div>
   </div><div class="pay-logos" aria-label="Formas de pago"><span>QR</span><span>Transferencia</span><span>Contra entrega</span><span>Pago en tienda</span></div>
   <div class="foot-b"><small>© ${new Date().getFullYear()} ${esc(nombre)}</small><small>Bolivia · Precios en bolivianos</small></div></div></footer>
@@ -686,7 +708,7 @@ async function ruta() {
     else if (parts[0] === 'favoritos') { set(vistaFavoritos()); }
     else if (parts[0] === 'checkout') { set(vistaCheckout()); }
     else if (parts[0] === 'pedido') { set('<div class="wrap"><div class="empty"><p>Cargando tu pedido…</p></div></div>'); set(await vistaPedido(parts[1].toUpperCase())); activarQr(); }
-    else if (parts[0] === 'seguimiento') { set(vistaBuscar('')); }
+    else if (parts[0] === 'seguimiento' || parts[0] === 'mis-pedidos') { set(vistaBuscar('')); }
     else if (parts[0] === 'info') { set(vistaInfo(parts[1])); }
     else { set(vistaHome()); }
   } catch (e) {
