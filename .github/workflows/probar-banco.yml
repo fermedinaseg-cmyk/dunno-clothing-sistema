@@ -1,7 +1,12 @@
 name: Probar conexión con el banco
-# Comprueba que Supabase pueda entrar a la API del Banco Económico con las claves guardadas. No genera ningún QR.
+# Comprueba que Supabase pueda entrar a la API del Banco Económico. Con "qr" genera un QR de Bs 1 y lo anula.
 on:
   workflow_dispatch:
+    inputs:
+      qr:
+        description: 'Generar también un QR de prueba de Bs 1 (se anula enseguida)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,6 +19,6 @@ jobs:
           PAGOS_TOKEN: ${{ secrets.PAGOS_TOKEN }}
         run: |
           if [ -z "$PAGOS_TOKEN" ]; then echo "::error::Falta el secreto PAGOS_TOKEN"; exit 1; fi
-          r=$(curl -sS -X POST "${SUPABASE_URL%/}/functions/v1/pago-qr" -H "Content-Type: application/json" -H "x-pagos-token: $PAGOS_TOKEN" -d '{"accion":"probar"}')
+          r=$(curl -sS -X POST "${SUPABASE_URL%/}/functions/v1/pago-qr" -H "Content-Type: application/json" -H "x-pagos-token: $PAGOS_TOKEN" -d "{\"accion\":\"probar\",\"qr\":${{ inputs.qr == true }}}")
           echo "$r"
           echo "$r" | grep -q '"ok":true' || { echo "::error::La conexión con el banco falló: $r"; exit 1; }
