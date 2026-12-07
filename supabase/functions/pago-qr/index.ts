@@ -127,12 +127,24 @@ async function revisar() {
 }
 
 // Prueba de conexión con el banco: entra a la API y cifra la cuenta, sin generar ningún QR
-async function probar() {
+async function probar(conQr = false) {
   const b = bancoListo();
   const host = new URL(env('BANECO_URL')).host;
   const pasos: Record<string, string> = { ambiente: host.startsWith('apimktdesa') ? 'pruebas (certificación)' : 'producción' };
   try { await b.cifrar('prueba'); pasos.cifrado = 'ok'; } catch (e) { pasos.cifrado = 'error: ' + (e as Error).message; return json({ ok: false, ...pasos }); }
   try { await b.obtenerToken(); pasos.ingreso = 'ok'; } catch (e) { pasos.ingreso = 'error: ' + (e as Error).message; return json({ ok: false, ...pasos }); }
+  if (conQr) {
+    // QR de Bs 1 que se anula enseguida; se prueba con y sin código de sucursal
+    const oculto = (t: string) => t.replace(/\d{6,}/g, (m) => '*'.repeat(m.length - 4) + m.slice(-4));
+    for (const [k, suc] of [['qr_con_sucursal', 'TJA'], ['qr_sin_sucursal', '']] as const) {
+      try {
+        const g = await b.generarQR({ transactionId: 'PRUEBA' + Date.now().toString().slice(-8), amount: 1, description: 'Dunno Clothing - prueba', dueDate: fechaBolivia(Date.now()), branchCode: suc || undefined });
+        pasos[k] = 'ok';
+        try { await b.anularQR(g.qrId); pasos[k] += ' (anulado)'; } catch (e) { pasos[k] += ' (no se pudo anular: ' + oculto((e as Error).message) + ')'; }
+      } catch (e) { pasos[k] = 'error: ' + oculto((e as Error).message); }
+    }
+    return json({ ok: String(pasos.qr_con_sucursal).startsWith('ok'), ...pasos });
+  }
   return json({ ok: true, ...pasos });
 }
 
@@ -145,7 +157,7 @@ Deno.serve(async (req) => {
     const codigo = String(body.codigo || '').trim().toUpperCase();
     const telefono = String(body.telefono || '').trim();
     if (body.accion === 'revisar') return tokenValido(req) ? await revisar() : json({ error: 'No autorizado' }, 401);
-    if (body.accion === 'probar') return tokenValido(req) ? await probar() : json({ error: 'No autorizado' }, 401);
+    if (body.accion === 'probar') return tokenValido(req) ? await probar(!!body.qr) : json({ error: 'No autorizado' }, 401);
     if (!/^DN-[A-Z0-9]{6}$/.test(codigo) || !telefono) return json({ error: 'Faltan el código y el celular del pedido' }, 400);
     if (body.accion === 'crear') return await crear(codigo, telefono);
     if (body.accion === 'estado') return await estado(codigo, telefono);
