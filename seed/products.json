@@ -3210,7 +3210,10 @@
    "activo": true,
    "fotos": [
     "seed/04f028973d1a.jpg",
-    "seed/56af545a37e7.jpg"
+    "seed/56af545a37e7.jpg",
+    "seed/ace008bb5fc5.jpg",
+    "seed/0b9db8a211d2.jpg",
+    "seed/3dac8e8b4fc3.jpg"
    ],
    "fc": [
     {
@@ -3220,6 +3223,18 @@
     {
      "c": "Castaño azulado",
      "f": "seed/56af545a37e7.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/ace008bb5fc5.jpg"
+    },
+    {
+     "c": "Celeste",
+     "f": "seed/0b9db8a211d2.jpg"
+    },
+    {
+     "c": "Plomo hielo",
+     "f": "seed/3dac8e8b4fc3.jpg"
     }
    ]
   }
@@ -4468,7 +4483,8 @@
     "seed/c0b6628513f2.jpg",
     "seed/c11a0cb89401.jpg",
     "seed/1e935dcae189.jpg",
-    "seed/828d8acb3ae9.jpg"
+    "seed/828d8acb3ae9.jpg",
+    "seed/c1c0d2c3556b.jpg"
    ],
    "fc": [
     {
@@ -4490,6 +4506,10 @@
     {
      "c": "Castaño azulado",
      "f": "seed/828d8acb3ae9.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/c1c0d2c3556b.jpg"
     }
    ]
   }
@@ -5417,7 +5437,8 @@
    "fotos": [
     "seed/772874522702.jpg",
     "seed/7fd875e92607.jpg",
-    "seed/89ca4bc1ee63.jpg"
+    "seed/89ca4bc1ee63.jpg",
+    "seed/c8cddc76a6a1.jpg"
    ],
    "fc": [
     {
@@ -5431,6 +5452,10 @@
     {
      "c": "Plomo",
      "f": "seed/89ca4bc1ee63.jpg"
+    },
+    {
+     "c": "Guindo",
+     "f": "seed/c8cddc76a6a1.jpg"
     }
    ]
   }
@@ -5976,6 +6001,266 @@
     {
      "c": "Plomo",
      "f": "seed/3dc656af271a.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "sudadera-zip-murwari-hoddie",
+  "data": {
+   "modelo": "SUDADERA ZIP",
+   "marca": "MURWARI",
+   "categoria": "Hoodie",
+   "corte": "Boxi",
+   "precio": 350,
+   "activo": true,
+   "fotos": [
+    "seed/24dfda18e58f.jpg",
+    "seed/488a292871c2.jpg",
+    "seed/95c26c71106b.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Blanco",
+     "f": "seed/24dfda18e58f.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/488a292871c2.jpg"
+    },
+    {
+     "c": "Plomo",
+     "f": "seed/95c26c71106b.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "carta-dunno-polera",
+  "data": {
+   "modelo": "CARTA",
+   "marca": "DUNNO",
+   "categoria": "Polera",
+   "corte": "Over Heavy",
+   "precio": 250,
+   "activo": true,
+   "fotos": [
+    "seed/e614130ecb90.jpg",
+    "seed/1a3d25c1040c.jpg",
+    "seed/620d8806176d.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Guindo",
+     "f": "seed/e614130ecb90.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/1a3d25c1040c.jpg"
+    },
+    {
+     "c": "Perla",
+     "f": "seed/620d8806176d.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "cupido-dunno-polera",
+  "data": {
+   "modelo": "CUPIDO",
+   "marca": "DUNNO",
+   "categoria": "Polera",
+   "corte": "Over Heavy",
+   "precio": 250,
+   "activo": true,
+   "fotos": [
+    "seed/bf53694bb505.jpg",
+    "seed/2a886681088f.jpg",
+    "seed/d0aeb12b1282.jpg",
+    "seed/00912d2ad7ce.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Guindo",
+     "f": "seed/bf53694bb505.jpg"
+    },
+    {
+     "c": "Marrón dunno",
+     "f": "seed/2a886681088f.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/d0aeb12b1282.jpg"
+    },
+    {
+     "c": "Perla",
+     "f": "seed/00912d2ad7ce.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "party-dunno-polera",
+  "data": {
+   "modelo": "PARTY",
+   "marca": "DUNNO",
+   "categoria": "Polera",
+   "corte": "Boxi Heavy",
+   "precio": 250,
+   "activo": true,
+   "fotos": [
+    "seed/aa003ced4700.jpg",
+    "seed/cd9300fbb879.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Negro",
+     "f": "seed/aa003ced4700.jpg"
+    },
+    {
+     "c": "Perla",
+     "f": "seed/cd9300fbb879.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "social-dunno-polera",
+  "data": {
+   "modelo": "SOCIAL",
+   "marca": "DUNNO",
+   "categoria": "Polera",
+   "corte": "Over Heavy",
+   "precio": 250,
+   "activo": true,
+   "fotos": [
+    "seed/f2acace09d47.jpg",
+    "seed/42a91131d59e.jpg",
+    "seed/6ce5b36c989d.jpg",
+    "seed/5069dad5798b.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Guindo",
+     "f": "seed/f2acace09d47.jpg"
+    },
+    {
+     "c": "Marrón dunno",
+     "f": "seed/42a91131d59e.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/6ce5b36c989d.jpg"
+    },
+    {
+     "c": "Perla",
+     "f": "seed/5069dad5798b.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "basica-boxi-hard-hard-club-polera",
+  "data": {
+   "modelo": "BÁSICA BOXI HARD",
+   "marca": "HARD CLUB",
+   "categoria": "Polera",
+   "corte": "Boxi",
+   "precio": 160,
+   "activo": true,
+   "fotos": [
+    "seed/66b675d03809.jpg",
+    "seed/c04419c5df3f.jpg",
+    "seed/df291b5ec744.jpg",
+    "seed/cdf04d4bbb64.jpg",
+    "seed/a6169cc3b5ca.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Blanco",
+     "f": "seed/66b675d03809.jpg"
+    },
+    {
+     "c": "Guindo",
+     "f": "seed/c04419c5df3f.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/df291b5ec744.jpg"
+    },
+    {
+     "c": "Perla",
+     "f": "seed/cdf04d4bbb64.jpg"
+    },
+    {
+     "c": "Gris gárgola",
+     "f": "seed/a6169cc3b5ca.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "basica-hard-over-hard-club-polera",
+  "data": {
+   "modelo": "BÁSICA HARD OVER",
+   "marca": "HARD CLUB",
+   "categoria": "Polera",
+   "corte": "Oversize",
+   "precio": 160,
+   "activo": true,
+   "fotos": [
+    "seed/1a0e33d7dec6.jpg",
+    "seed/2a922ecfb639.jpg",
+    "seed/8cdae1614c4b.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Chocolate",
+     "f": "seed/1a0e33d7dec6.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/2a922ecfb639.jpg"
+    },
+    {
+     "c": "Perla",
+     "f": "seed/8cdae1614c4b.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": "short-denim-boss-shorts",
+  "data": {
+   "modelo": "SHORT DENIM",
+   "marca": "BOSS",
+   "categoria": "Shorts",
+   "corte": "Baggy",
+   "precio": 230,
+   "activo": true,
+   "fotos": [
+    "seed/d2065d525b40.jpg",
+    "seed/2e05fccf7796.jpg",
+    "seed/717b043b7e62.jpg",
+    "seed/23a3281dc2b5.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Celeste",
+     "f": "seed/d2065d525b40.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/2e05fccf7796.jpg"
+    },
+    {
+     "c": "Plomo hielo",
+     "f": "seed/717b043b7e62.jpg"
+    },
+    {
+     "c": "Verde óxido",
+     "f": "seed/23a3281dc2b5.jpg"
     }
    ]
   }
