@@ -45,9 +45,13 @@ def leer(path):
             continue
         for r in range(1, 5):
             v = str(ws.cell(r, 1).value or '')
-            m = re.search(r'Generado:\s*(\d{1,2}) (\w{3})\w*\.? de (\d{4}) (\d{1,2}):(\d{2})', v)
+            # "12 oct. de 2026 15:25" o "17 dic de 2026, 11:50 a. m." (formato de 12 horas)
+            m = re.search(r'Generado:\s*(\d{1,2}) (\w{3})\w*\.? de (\d{4}),? (\d{1,2}):(\d{2})(?:\s*([ap])\.?\s*m\.?)?', v, re.I)
             if m:
-                generado = datetime.datetime(int(m[3]), MESES[m[2].lower()], int(m[1]), int(m[4]), int(m[5]),
+                h = int(m[4])
+                if m[6]:
+                    h = h % 12 + (12 if m[6].lower() == 'p' else 0)
+                generado = datetime.datetime(int(m[3]), MESES[m[2].lower()], int(m[1]), h, int(m[5]),
                                              tzinfo=datetime.timezone(datetime.timedelta(hours=-4)))
         hdr = [ws.cell(5, c).value for c in range(1, ws.max_column + 1)]
         assert hdr[1] == 'Diseño' and hdr[-1] == 'Total unidades', (ws.title, hdr)
