@@ -509,7 +509,7 @@ function repCsv(){
   return '﻿'+L.join('\r\n')
 }
 
-// ---- Asistente IA: análisis de la tienda con Claude (función del servidor asistente-ia) ----
+// ---- Asistente IA: análisis de la tienda con DeepSeek (función del servidor asistente-ia) ----
 const IA_PRESETS=[
   ['Análisis completo','Hazme un análisis completo de mi tienda: cómo van las ventas en cada sucursal, qué modelos, tallas y colores se venden más rápido, qué debo reponer primero (con cantidades por sucursal), qué no se mueve y qué me recomiendas hacer esta semana.'],
   ['¿Qué reponer?','¿Qué prendas, tallas y colores debo reponer ya porque se vendieron rápido? Dame una lista ordenada por urgencia con cantidades sugeridas para cada sucursal, y dime si conviene mover stock entre sucursales antes de comprar.'],
@@ -588,11 +588,11 @@ function iaMsgHtml(m,i){
 VIEWS.ia=()=>{
   const st=iaState();
   const chips=IA_PRESETS.map(([t],k)=>`<button class="btn ${k?'sec':''} sm" data-act="ia-preset" data-i="${k}" ${st.busy?'disabled':''}>${t}</button>`).join('');
-  return `<div class="card"><div class="card-head"><h2>Asistente IA</h2><p>Claude analiza las ventas y el stock reales de tus tres sucursales y la tienda online, y te dice qué reponer, qué se vende rápido y qué no se mueve. Puedes hacerle preguntas sobre la respuesta.</p></div>
+  return `<div class="card"><div class="card-head"><h2>Asistente IA</h2><p>La IA (DeepSeek) analiza las ventas y el stock reales de tus tres sucursales y la tienda online, y te dice qué reponer, qué se vende rápido y qué no se mueve. Puedes hacerle preguntas sobre la respuesta.</p></div>
     <div class="row" style="gap:8px;flex-wrap:wrap">${chips}${st.msgs.length?`<span class="sp" style="flex:1"></span><button class="btn sec sm" data-act="ia-new" ${st.busy?'disabled':''}>Nueva conversación</button>`:''}</div></div>
   ${st.msgs.length?`<div class="card ia-chat" id="ia-chat">${st.msgs.map((m,i)=>iaMsgHtml(m,i)).join('')}</div>`:''}
   <div class="card">${st.err?`<div class="ia-err" style="margin:0 0 10px">${esc(st.err)}</div>`:''}<div class="ia-in"><textarea id="ia-q" data-keep rows="2" placeholder="${st.msgs.length?'Pregunta algo sobre el análisis…':'Escribe tu pregunta, por ejemplo: ¿qué tallas de hoodies se agotaron en Santa Cruz?'}" ${st.busy?'disabled':''}>${esc(st.q||'')}</textarea><button class="btn" data-act="ia-send" ${st.busy?'disabled':''}>${st.busy?'Pensando…':'Preguntar'}</button></div>
-  <p class="note">Cada consulta usa tu cuenta de Claude (cuesta centavos de dólar). Los datos se envían a Claude solo para responder.</p></div>`
+  <p class="note">Cada consulta usa tu cuenta de DeepSeek (cuesta centavos de dólar). Los datos se envían a DeepSeek solo para responder.</p></div>`
 };
 async function iaPreguntar(q){
   const st=iaState();q=String(q||'').trim();if(!q||st.busy)return;

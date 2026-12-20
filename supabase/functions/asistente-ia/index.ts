@@ -2,11 +2,12 @@
 //
 // El sistema (solo el dueño) le manda un resumen de ventas y stock por sucursal, modelo, talla y color,
 // y la conversación. Esta función comprueba que quien pregunta sea administrador, le pasa todo a
-// Claude y devuelve la respuesta en texto a medida que se escribe.
+// DeepSeek (API compatible con el formato de OpenAI) y devuelve la respuesta a medida que se escribe.
 //
-// Variables (Supabase > Edge Functions > Secrets): ANTHROPIC_API_KEY.
-// SUPABASE_URL y SUPABASE_ANON_KEY las pone Supabase.
-import Anthropic from 'npm:@anthropic-ai/sdk@1.23.0';
+// Variables (Supabase > Edge Functions > Secrets): DEEPSEEK_API_KEY y, opcional, DEEPSEEK_MODEL
+// (por defecto deepseek-v4-pro). SUPABASE_URL y SUPABASE_ANON_KEY las pone Supabase.
+// DeepSeek guarda en caché solo el comienzo repetido de la conversación: las preguntas siguientes
+// no vuelven a pagar el resumen completo.
 
 const env = (k: string) => (Deno.env.get(k) || '').trim();
 const CORS = {
@@ -17,6 +18,7 @@ const CORS = {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
+const DEEPSEEK = 'https://api.deepseek.com/chat/completions';
 const MAX_DATOS = 600_000; // caracteres del resumen de la tienda
 const MAX_MENSAJES = 30;
 
@@ -49,7 +51,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
   try {
     if (!(await esAdmin(req))) return json({ error: 'Solo el dueño puede usar el asistente. Vuelve a iniciar sesión.' }, 401);
-    if (!env('ANTHROPIC_API_KEY')) return json({ error: 'Falta configurar la clave de Claude (ANTHROPIC_API_KEY).' }, 500);
+    if (!env('DEEPSEEK_API_KEY')) return json({ error: 'Falta configurar la clave de DeepSeek (DEEPSEEK_API_KEY).' }, 500);
 
     const body = await req.json().catch(() => ({}));
     const datos = String(body.datos || '');
@@ -62,68 +64,73 @@ Deno.serve(async (req) => {
       return json({ error: 'La conversación debe empezar y terminar con una pregunta' }, 400);
     }
 
-    // El resumen va como primer bloque de la conversación y se guarda en caché: las preguntas
-    // siguientes no vuelven a pagar todo el resumen.
-    const messages: Anthropic.Beta.BetaMessageParam[] = historial.map((m, i) =>
-      i === 0
-        ? {
-          role: 'user',
-          content: [
-            { type: 'text', text: '<datos_de_la_tienda>\n' + datos + '\n</datos_de_la_tienda>', cache_control: { type: 'ephemeral' } },
-            { type: 'text', text: m.content },
-          ],
-        }
-        : { role: m.role, content: m.content }
-    );
-
-    const client = new Anthropic({ apiKey: env('ANTHROPIC_API_KEY') });
-    const stream = client.beta.messages.stream({
-      model: 'claude-opus-5-5',
-      max_tokens: 16000,
-      thinking: { type: 'adaptive' },
-      output_config: { effort: 'medium' },
-      // si el modelo se negara a responder, el servidor de Claude reintenta con el modelo de respaldo recomendado
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      system: SISTEMA,
-      messages,
+    // El resumen va al comienzo y no cambia durante la conversación (así aprovecha la caché de DeepSeek)
+    const messages = [
+      { role: 'system', content: SISTEMA },
+      ...historial.map((m, i) => ({
+        role: m.role,
+        content: i === 0 ? '<datos_de_la_tienda>\n' + datos + '\n</datos_de_la_tienda>\n\n' + m.content : m.content,
+      })),
+    ];
+    const r = await fetch(env('DEEPSEEK_URL') || DEEPSEEK, { // DEEPSEEK_URL solo para pruebas
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env('DEEPSEEK_API_KEY'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: env('DEEPSEEK_MODEL') || 'deepseek-v4-pro', messages, stream: true, max_tokens: 16000 }),
     });
+    if (!r.ok || !r.body) {
+      const txt = await r.text().catch(() => '');
+      console.error('DeepSeek', r.status, txt.slice(0, 500));
+      return json({ error: mensajeError(r.status, txt) }, 502);
+    }
 
     const enc = new TextEncoder();
+    const lector = r.body.pipeThrough(new TextDecoderStream()).getReader();
     const salida = new ReadableStream({
       async start(ctl) {
+        let resto = '', fin = '';
         try {
-          for await (const ev of stream) {
-            if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') ctl.enqueue(enc.encode(ev.delta.text));
+          for (;;) {
+            const { done, value } = await lector.read();
+            if (done) break;
+            resto += value;
+            const lineas = resto.split('\n');
+            resto = lineas.pop() || '';
+            for (const l of lineas) {
+              const t = l.trim();
+              if (!t.startsWith('data:')) continue; // comentarios ": keep-alive" y líneas vacías
+              const d = t.slice(5).trim();
+              if (d === '[DONE]') continue;
+              let ev: { choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }> };
+              try { ev = JSON.parse(d); } catch { continue; }
+              const c = ev.choices?.[0];
+              if (c?.delta?.content) ctl.enqueue(enc.encode(c.delta.content)); // el razonamiento (reasoning_content) no se muestra
+              if (c?.finish_reason) fin = c.finish_reason;
+            }
           }
-          const final = await stream.finalMessage();
-          if (final.stop_reason === 'refusal') ctl.enqueue(enc.encode('\n\n[[ERROR]] Claude no pudo responder esta pregunta. Prueba a formularla de otra manera.'));
-          else if (final.stop_reason === 'max_tokens') ctl.enqueue(enc.encode('\n\n_(La respuesta se cortó por ser muy larga. Pide que continúe o pregunta algo más específico.)_'));
+          if (fin === 'length') ctl.enqueue(enc.encode('\n\n_(La respuesta se cortó por ser muy larga. Pide que continúe o pregunta algo más específico.)_'));
+          else if (fin === 'content_filter') ctl.enqueue(enc.encode('\n\n[[ERROR]] DeepSeek no pudo responder esta pregunta. Prueba a formularla de otra manera.'));
+          else if (!fin) ctl.enqueue(enc.encode('\n\n[[ERROR]] Se cortó la conexión con DeepSeek. Intenta de nuevo.'));
         } catch (e) {
           console.error(e);
-          ctl.enqueue(enc.encode('\n\n[[ERROR]] ' + mensajeError(e)));
+          ctl.enqueue(enc.encode('\n\n[[ERROR]] Se cortó la conexión con DeepSeek. Intenta de nuevo.'));
         } finally {
           ctl.close();
         }
       },
-      cancel() { stream.abort(); },
+      cancel() { lector.cancel().catch(() => {}); },
     });
     return new Response(salida, { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   } catch (e) {
     console.error(e);
-    return json({ error: mensajeError(e) }, 502);
+    return json({ error: 'No se pudo completar el análisis. Intenta de nuevo.' }, 502);
   }
 });
 
-function mensajeError(e: unknown): string {
-  if (e instanceof Anthropic.AuthenticationError) return 'La clave de Claude no es válida. Revisa ANTHROPIC_API_KEY.';
-  if (e instanceof Anthropic.PermissionDeniedError) return 'La cuenta de Claude no tiene permiso para este modelo.';
-  if (e instanceof Anthropic.RateLimitError) return 'Claude está recibiendo muchas consultas. Espera un minuto e intenta de nuevo.';
-  if (e instanceof Anthropic.BadRequestError) {
-    const m = String((e as Error).message || '');
-    if (/credit|billing|balance/i.test(m)) return 'La cuenta de Claude no tiene saldo. Carga créditos en platform.claude.com.';
-    return 'Claude rechazó la consulta: ' + m.slice(0, 200);
-  }
-  if (e instanceof Anthropic.APIError) return `Error de Claude (${e.status ?? 'sin código'}). Intenta de nuevo en un momento.`;
-  return 'No se pudo completar el análisis. Intenta de nuevo.';
+function mensajeError(status: number, txt: string): string {
+  if (status === 401) return 'La clave de DeepSeek no es válida. Revisa DEEPSEEK_API_KEY.';
+  if (status === 402) return 'La cuenta de DeepSeek no tiene saldo. Recarga en platform.deepseek.com.';
+  if (status === 429) return 'DeepSeek está recibiendo muchas consultas. Espera un minuto e intenta de nuevo.';
+  if (status === 400 || status === 422) return 'DeepSeek rechazó la consulta: ' + txt.slice(0, 200);
+  if (status >= 500) return `DeepSeek no está disponible en este momento (${status}). Intenta de nuevo en unos minutos.`;
+  return `Error de DeepSeek (${status}). Intenta de nuevo.`;
 }

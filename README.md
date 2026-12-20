@@ -152,15 +152,15 @@ Si algo falla al generar el QR, la tienda le ofrece al cliente pagar por transfe
 
 ## Asistente IA (análisis de la tienda)
 
-La pestaña **Asistente IA** del sistema (solo el dueño) le pasa a Claude un resumen de las ventas y el stock reales de las tres sucursales y la tienda online. Responde con un análisis completo, qué reponer (por modelo, talla, color y sucursal), qué no se vende y cómo van las sucursales, y acepta preguntas de seguimiento.
+La pestaña **Asistente IA** del sistema (solo el dueño) le pasa a DeepSeek un resumen de las ventas y el stock reales de las tres sucursales y la tienda online. Responde con un análisis completo, qué reponer (por modelo, talla, color y sucursal), qué no se vende y cómo van las sucursales, y acepta preguntas de seguimiento.
 
 Cómo se activa (una sola vez):
 
-1. Entra a [platform.claude.com](https://platform.claude.com), crea una cuenta, carga crédito en **Billing** y crea una clave en **API Keys**.
-2. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**, con el nombre `ANTHROPIC_API_KEY` y la clave como valor.
+1. Entra a [platform.deepseek.com](https://platform.deepseek.com), crea una cuenta, recarga saldo en **Top up** y crea una clave en **API keys**.
+2. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**, con el nombre `DEEPSEEK_API_KEY` y la clave como valor.
 3. En **Actions**, ejecuta **Publicar funciones del servidor** (copia la clave a Supabase y publica la función `asistente-ia`).
 
-Cada consulta cuesta centavos de dólar y se cobra a esa cuenta de Claude. El resumen de la tienda solo se envía cuando el dueño hace una pregunta.
+Usa el modelo `deepseek-v4-pro`. Para usar otro, crea también el secreto `DEEPSEEK_MODEL` (por ejemplo `deepseek-flash`, más barato) y vuelve a ejecutar el paso 3. Cada consulta cuesta centavos de dólar y se cobra a esa cuenta de DeepSeek. El resumen de la tienda solo se envía cuando el dueño hace una pregunta.
 
 ## Agregar vendedores
 1. Supabase → **Authentication → Users → Add user** (correo, contraseña y *Auto Confirm User*).

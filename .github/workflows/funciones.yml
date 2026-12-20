@@ -2,7 +2,7 @@ name: Publicar funciones del servidor
 # Publica las funciones del servidor "pago-qr" y "asistente-ia" en Supabase y guarda sus claves como secretos de Supabase.
 # Necesita los secretos de GitHub: SUPABASE_ACCESS_TOKEN (y SUPABASE_URL, que ya existe).
 # Opcionales (si los pones aquí se copian a Supabase): BANECO_URL, BANECO_USUARIO, BANECO_CLAVE,
-# BANECO_AES_KEY, BANECO_CUENTA, PAGOS_TOKEN, ANTHROPIC_API_KEY (asistente IA).
+# BANECO_AES_KEY, BANECO_CUENTA, PAGOS_TOKEN, DEEPSEEK_API_KEY y DEEPSEEK_MODEL (asistente IA).
 on:
   push:
     branches: [main]
@@ -41,10 +41,11 @@ jobs:
           BANECO_AES_KEY: ${{ secrets.BANECO_AES_KEY }}
           BANECO_CUENTA: ${{ secrets.BANECO_CUENTA }}
           PAGOS_TOKEN: ${{ secrets.PAGOS_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ secrets.DEEPSEEK_MODEL }}
         run: |
           args=()
-          for k in BANECO_URL BANECO_USUARIO BANECO_CLAVE BANECO_AES_KEY BANECO_CUENTA PAGOS_TOKEN ANTHROPIC_API_KEY; do
+          for k in BANECO_URL BANECO_USUARIO BANECO_CLAVE BANECO_AES_KEY BANECO_CUENTA PAGOS_TOKEN DEEPSEEK_API_KEY DEEPSEEK_MODEL; do
             v="${!k}"; if [ -n "$v" ]; then args+=("$k=$v"); fi
           done
           if [ ${#args[@]} -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "${args[@]}"; else echo "Sin claves en GitHub: se usan las guardadas en Supabase."; fi
