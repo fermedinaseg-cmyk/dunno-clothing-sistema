@@ -50,6 +50,12 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
   try {
+    // Prueba de conexión con DeepSeek desde GitHub (Actions > Probar asistente IA), con el token de pagos
+    const tok = req.headers.get('x-pagos-token') || '';
+    if (tok) {
+      if (!env('PAGOS_TOKEN') || tok !== env('PAGOS_TOKEN')) return json({ error: 'No autorizado' }, 401);
+      return await probar();
+    }
     if (!(await esAdmin(req))) return json({ error: 'Solo el dueño puede usar el asistente. Vuelve a iniciar sesión.' }, 401);
     if (!env('DEEPSEEK_API_KEY')) return json({ error: 'Falta configurar la clave de DeepSeek (DEEPSEEK_API_KEY).' }, 500);
 
@@ -133,4 +139,21 @@ function mensajeError(status: number, txt: string): string {
   if (status === 400 || status === 422) return 'DeepSeek rechazó la consulta: ' + txt.slice(0, 200);
   if (status >= 500) return `DeepSeek no está disponible en este momento (${status}). Intenta de nuevo en unos minutos.`;
   return `Error de DeepSeek (${status}). Intenta de nuevo.`;
+}
+
+// Pregunta mínima, sin razonamiento, para comprobar la clave, el saldo y el modelo
+async function probar() {
+  const modelo = env('DEEPSEEK_MODEL') || 'deepseek-v4-pro';
+  if (!env('DEEPSEEK_API_KEY')) return json({ ok: false, modelo, error: 'Falta DEEPSEEK_API_KEY en Supabase' });
+  const r = await fetch(env('DEEPSEEK_URL') || DEEPSEEK, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + env('DEEPSEEK_API_KEY'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: modelo, thinking: { type: 'disabled' }, max_tokens: 20,
+      messages: [{ role: 'user', content: 'Responde solo con la palabra: listo' }] }),
+  });
+  const txt = await r.text().catch(() => '');
+  if (!r.ok) return json({ ok: false, modelo, error: mensajeError(r.status, txt) });
+  let respuesta = '';
+  try { respuesta = String(JSON.parse(txt).choices?.[0]?.message?.content || '').slice(0, 40); } catch { /* sin texto */ }
+  return json({ ok: true, modelo, respuesta });
 }
