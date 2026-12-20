@@ -1,8 +1,8 @@
-name: Publicar pago con QR
-# Publica la función del servidor "pago-qr" en Supabase y guarda las claves del banco como secretos de Supabase.
+name: Publicar funciones del servidor
+# Publica las funciones del servidor "pago-qr" y "asistente-ia" en Supabase y guarda sus claves como secretos de Supabase.
 # Necesita los secretos de GitHub: SUPABASE_ACCESS_TOKEN (y SUPABASE_URL, que ya existe).
 # Opcionales (si los pones aquí se copian a Supabase): BANECO_URL, BANECO_USUARIO, BANECO_CLAVE,
-# BANECO_AES_KEY, BANECO_CUENTA, PAGOS_TOKEN.
+# BANECO_AES_KEY, BANECO_CUENTA, PAGOS_TOKEN, ANTHROPIC_API_KEY (asistente IA).
 on:
   push:
     branches: [main]
@@ -32,7 +32,7 @@ jobs:
         if: env.LISTO == '1'
         with:
           version: 3.5.0
-      - name: Guardar las claves del banco en Supabase
+      - name: Guardar las claves en Supabase
         if: env.LISTO == '1'
         env:
           BANECO_URL: ${{ secrets.BANECO_URL }}
@@ -41,12 +41,16 @@ jobs:
           BANECO_AES_KEY: ${{ secrets.BANECO_AES_KEY }}
           BANECO_CUENTA: ${{ secrets.BANECO_CUENTA }}
           PAGOS_TOKEN: ${{ secrets.PAGOS_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           args=()
-          for k in BANECO_URL BANECO_USUARIO BANECO_CLAVE BANECO_AES_KEY BANECO_CUENTA PAGOS_TOKEN; do
+          for k in BANECO_URL BANECO_USUARIO BANECO_CLAVE BANECO_AES_KEY BANECO_CUENTA PAGOS_TOKEN ANTHROPIC_API_KEY; do
             v="${!k}"; if [ -n "$v" ]; then args+=("$k=$v"); fi
           done
-          if [ ${#args[@]} -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "${args[@]}"; else echo "Sin claves del banco en GitHub: se usan las guardadas en Supabase."; fi
+          if [ ${#args[@]} -gt 0 ]; then supabase secrets set --yes --project-ref "$REF" "${args[@]}"; else echo "Sin claves en GitHub: se usan las guardadas en Supabase."; fi
       - name: Publicar la función pago-qr
         if: env.LISTO == '1'
         run: supabase functions deploy pago-qr --yes --project-ref "$REF" --no-verify-jwt
+      - name: Publicar la función asistente-ia
+        if: env.LISTO == '1'
+        run: supabase functions deploy asistente-ia --yes --project-ref "$REF" --no-verify-jwt
