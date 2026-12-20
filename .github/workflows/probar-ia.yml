@@ -1,0 +1,19 @@
+name: Probar asistente IA
+# Comprueba que el asistente IA del sistema pueda usar DeepSeek con la clave guardada (clave, saldo y modelo).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probar
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          PAGOS_TOKEN: ${{ secrets.PAGOS_TOKEN }}
+        run: |
+          if [ -z "$PAGOS_TOKEN" ]; then echo "::error::Falta el secreto PAGOS_TOKEN"; exit 1; fi
+          r=$(curl -sS -X POST "${SUPABASE_URL%/}/functions/v1/asistente-ia" -H "Content-Type: application/json" -H "x-pagos-token: $PAGOS_TOKEN" -d '{}')
+          echo "$r"
+          echo "$r" | grep -q '"ok":true' || { echo "::error::El asistente IA no pudo usar DeepSeek: $r"; exit 1; }
