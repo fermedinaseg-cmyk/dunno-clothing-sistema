@@ -6264,5 +6264,40 @@
     }
    ]
   }
+ },
+ {
+  "id": "jort-boss-jort",
+  "data": {
+   "modelo": "JORT",
+   "marca": "BOSS",
+   "categoria": "Jort",
+   "corte": "Jort",
+   "precio": 230,
+   "activo": true,
+   "fotos": [
+    "seed/393e8dce1640.jpg",
+    "seed/3c1a124efe53.jpg",
+    "seed/7a510506b731.jpg",
+    "seed/8645f98b0161.jpg"
+   ],
+   "fc": [
+    {
+     "c": "Castaño azulado",
+     "f": "seed/393e8dce1640.jpg"
+    },
+    {
+     "c": "Negro",
+     "f": "seed/3c1a124efe53.jpg"
+    },
+    {
+     "c": "Plomo hielo",
+     "f": "seed/7a510506b731.jpg"
+    },
+    {
+     "c": "Verde agua",
+     "f": "seed/8645f98b0161.jpg"
+    }
+   ]
+  }
  }
 ]
