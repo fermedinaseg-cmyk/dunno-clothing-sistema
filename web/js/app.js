@@ -1,5 +1,6 @@
 
 import {Store} from './store.js?v=__V__';
+import {SUPABASE_URL,SUPABASE_ANON_KEY} from '../config.js';
 
 (async function(){
 const BR=[{id:'tarija',n:'Tarija',c:'var(--s1)'},{id:'cochabamba',n:'Cochabamba',c:'var(--s2)'},{id:'santacruz',n:'Santa Cruz',c:'var(--s3)'}];
@@ -34,6 +35,7 @@ const assets=admin?{
 }:null;
 const downloads={save:Store.saveFile};
 const sample=null,sampleImg=false;
+const IA_URL=(()=>{try{return new URL(SUPABASE_URL).origin}catch(e){return SUPABASE_URL}})()+'/functions/v1/asistente-ia';
 
 // ---- data ----
 const S={orders:[],settings:{},promos:[],costs:new Map(),products:new Map(),drops:[],entries:[],sales:[],histSales:[],perfiles:[],stockRows:[],loaded:{}};
@@ -79,7 +81,7 @@ if(admin)loadPerfiles();
 const nameOf=id=>{if(!id)return '—';if(id===myId)return me.name||'Yo';const p=S.perfiles.find(x=>x.id===id);return p?(p.nombre||p.email):'Usuario '+String(id).slice(-4)};
 // ---- shell ----
 const pendientes=()=>S.orders.filter(o=>o.estado==='pendiente'&&Date.now()<o.ts+(S.settings.hold_horas||12)*3600000&&(o.pago&&o.pago.comprobante)||o.estado==='pagado').length;
-function tabsFor(){return admin?[['dash','Dashboard'],['vender','Vender'],['pedidos','Pedidos'+(pendientes()?' ('+pendientes()+')':'')],['catalogo','Catálogo'],['nueva','Agregar prenda'],['inv','Inventario'],['ventas','Ventas'],['rep','Reportes'],['prod','Productos'],['tienda','Tienda online'],['equipo','Equipo']]:[['vender','Vender'],['catalogo','Catálogo'],['ventas','Mis ventas']]}
+function tabsFor(){return admin?[['dash','Dashboard'],['vender','Vender'],['pedidos','Pedidos'+(pendientes()?' ('+pendientes()+')':'')],['catalogo','Catálogo'],['nueva','Agregar prenda'],['inv','Inventario'],['ventas','Ventas'],['rep','Reportes'],['prod','Productos'],['tienda','Tienda online'],['ia','Asistente IA'],['equipo','Equipo']]:[['vender','Vender'],['catalogo','Catálogo'],['ventas','Mis ventas']]}
 if(!ui.tab)ui.tab=admin?'dash':'vender';
 function curBranch(){const m=mine();if(m)return m;if(!ui.branch)ui.branch='tarija';return ui.branch}
 function render(){
@@ -507,6 +509,114 @@ function repCsv(){
   return '﻿'+L.join('\r\n')
 }
 
+// ---- Asistente IA: análisis de la tienda con Claude (función del servidor asistente-ia) ----
+const IA_PRESETS=[
+  ['Análisis completo','Hazme un análisis completo de mi tienda: cómo van las ventas en cada sucursal, qué modelos, tallas y colores se venden más rápido, qué debo reponer primero (con cantidades por sucursal), qué no se mueve y qué me recomiendas hacer esta semana.'],
+  ['¿Qué reponer?','¿Qué prendas, tallas y colores debo reponer ya porque se vendieron rápido? Dame una lista ordenada por urgencia con cantidades sugeridas para cada sucursal, y dime si conviene mover stock entre sucursales antes de comprar.'],
+  ['¿Qué no se vende?','¿Qué prendas no se están vendiendo y tienen mucho stock? ¿Qué me recomiendas hacer con ellas en cada sucursal?'],
+  ['Comparar sucursales','Compara las tres sucursales: ventas, ticket promedio, lo que más se vende en cada una y en qué se diferencian.'],
+];
+function iaState(){if(!ui.ia)ui.ia={msgs:[],busy:false,datos:null,q:'',err:''};return ui.ia}
+function iaDatos(){
+  const now=Date.now(),D=864e5,since=now-120*D;
+  const vs=AS.filter(s=>!s.anulada&&s.ts>=since);
+  const sufs={tarija:'tja',cochabamba:'cba',santacruz:'scz'};
+  const P=new Map(),V=new Map();
+  const getP=id=>{let o=P.get(id);if(!o){o={u7:0,u30:0,u90:0,bs90:0,s30:{tarija:0,cochabamba:0,santacruz:0},last:0};P.set(id,o)}return o};
+  const getV=k=>{let o=V.get(k);if(!o){o={u7:0,u30:0,u90:0,s30:{tarija:0,cochabamba:0,santacruz:0},last:0};V.set(k,o)}return o};
+  vs.forEach(s=>{const age=(now-s.ts)/D;(s.items||[]).forEach(i=>{
+    const o=getP(i.p);if(age<=90){o.u90+=i.q;o.bs90+=i.q*(i.pr||0)}if(age<=30){o.u30+=i.q;if(o.s30[s.sucursal]!=null)o.s30[s.sucursal]+=i.q}if(age<=7)o.u7+=i.q;o.last=Math.max(o.last,s.ts);
+    if(i.t&&i.t!=='—'&&age<=90){const v=getV(i.p+'~'+i.t+'~'+i.c);v.u90+=i.q;if(age<=30){v.u30+=i.q;if(v.s30[s.sucursal]!=null)v.s30[s.sucursal]+=i.q}if(age<=7)v.u7+=i.q;v.last=Math.max(v.last,s.ts)}})});
+  const stP=new Map(),stV=new Map();
+  stock.forEach(r=>{if(!r.q)return;const a=stP.get(r.p)||{tarija:0,cochabamba:0,santacruz:0};a[r.b]=(a[r.b]||0)+r.q;stP.set(r.p,a);const k=r.p+'~'+r.t+'~'+r.c;const b=stV.get(k)||{tarija:0,cochabamba:0,santacruz:0};b[r.b]=(b[r.b]||0)+r.q;stV.set(k,b)});
+  const f=ts=>ts?new Date(ts).toLocaleDateString('es-BO'):'';const L=[];const csv=a=>a.map(x=>String(x==null?'':x).replace(/[;\n]/g,',')).join(';');
+  const first=AS.length?Math.min(...AS.map(s=>s.ts)):null;
+  L.push('Fecha del análisis: '+new Date().toLocaleString('es-BO'));
+  L.push('Ventas registradas en el sistema desde: '+(first?f(first):'sin ventas')+'. Sucursales: tja=Tarija, cba=Cochabamba, scz=Santa Cruz.');
+  L.push('Las ventas incluyen tienda física, tienda online y el historial antiguo (este último sin talla ni color). Ventas anuladas excluidas.');
+  // semanas
+  L.push('\n## Ventas por semana (últimas 12 semanas)');L.push('semana_desde;ventas;prendas;bs_total;bs_tja;bs_cba;bs_scz;bs_online');
+  const lunes=new Date();lunes.setHours(0,0,0,0);lunes.setDate(lunes.getDate()-((lunes.getDay()+6)%7));
+  for(let w=11;w>=0;w--){const a=lunes.getTime()-w*7*D,b=a+7*D;const ss=AS.filter(s=>!s.anulada&&s.ts>=a&&s.ts<b);const by=k=>Math.round(sum(ss.filter(s=>s.sucursal===k&&!s.online),s=>s.total||0));
+    L.push(csv([f(a),ss.length,sum(ss,s=>sum(s.items||[],i=>i.q)),Math.round(sum(ss,s=>s.total||0)),by('tarija'),by('cochabamba'),by('santacruz'),Math.round(sum(ss.filter(s=>s.online),s=>s.total||0))]))}
+  // sucursales 30 días
+  L.push('\n## Últimos 30 días por sucursal');L.push('sucursal;ventas;prendas;bs;ticket_promedio;descuentos_bs;stock_actual_prendas');
+  BR.forEach(b=>{const ss=AS.filter(s=>!s.anulada&&s.ts>=now-30*D&&s.sucursal===b.id);const bs=sum(ss,s=>s.total||0);let st=0;stock.forEach(r=>{if(r.b===b.id)st+=r.q});
+    L.push(csv([b.n,ss.length,sum(ss,s=>sum(s.items||[],i=>i.q)),Math.round(bs),ss.length?Math.round(bs/ss.length):0,Math.round(sum(ss,s=>s.desc||0)),st]))});
+  const pays={ef:0,qr:0,tj:0,gc:0};AS.filter(s=>!s.anulada&&s.ts>=now-30*D).forEach(s=>{const p=s.pago||{};Object.keys(pays).forEach(k=>pays[k]+=+p[k]||0)});
+  L.push('Medios de pago 30 días (Bs): efectivo '+Math.round(pays.ef)+', QR '+Math.round(pays.qr)+', tarjeta '+Math.round(pays.tj)+', giftcard '+Math.round(pays.gc));
+  const ords=S.orders.filter(o=>o.ts>=now-30*D);if(ords.length){const c={};ords.forEach(o=>c[o.estado]=(c[o.estado]||0)+1);L.push('Pedidos de la tienda online 30 días: '+ords.length+' ('+Object.entries(c).map(([k,v])=>k+' '+v).join(', ')+')')}
+  // categoría y talla
+  const cat=new Map();P.forEach((o,id)=>{const p=prod(id);const k=p?p.categoria:'(borrado)';const a=cat.get(k)||{u30:0,u90:0,bs90:0,st:0};a.u30+=o.u30;a.u90+=o.u90;a.bs90+=o.bs90;cat.set(k,a)});
+  stP.forEach((a,id)=>{const p=prod(id);const k=p?p.categoria:'(borrado)';const c=cat.get(k)||{u30:0,u90:0,bs90:0,st:0};c.st+=a.tarija+a.cochabamba+a.santacruz;cat.set(k,c)});
+  L.push('\n## Por categoría');L.push('categoria;prendas_30d;prendas_90d;bs_90d;stock_actual');[...cat].sort((a,b)=>b[1].u90-a[1].u90).forEach(([k,a])=>L.push(csv([k,a.u30,a.u90,Math.round(a.bs90),a.st])));
+  const tal=new Map();V.forEach((o,k)=>{const t=k.split('~')[1];const a=tal.get(t)||{u30:0,u90:0,st:0};a.u30+=o.u30;a.u90+=o.u90;tal.set(t,a)});
+  stV.forEach((b,k)=>{const t=k.split('~')[1];const a=tal.get(t)||{u30:0,u90:0,st:0};a.st+=b.tarija+b.cochabamba+b.santacruz;tal.set(t,a)});
+  L.push('\n## Por talla (solo ventas con talla registrada)');L.push('talla;prendas_30d;prendas_90d;stock_actual');[...tal].sort((a,b)=>b[1].u90-a[1].u90).forEach(([k,a])=>L.push(csv([k,a.u30,a.u90,a.st])));
+  // productos
+  L.push('\n## Modelos (todas las sucursales; uNd = prendas vendidas en los últimos N días; stock = actual)');
+  L.push('id;modelo;marca;categoria;corte;precio_bs;costo_bs;u7;u30;u90;bs_90d;u30_tja;u30_cba;u30_scz;stock_tja;stock_cba;stock_scz;ultima_venta');
+  const ids=new Set([...P.keys(),...stP.keys()]);
+  [...ids].map(id=>({id,o:P.get(id)||{u7:0,u30:0,u90:0,bs90:0,s30:{},last:0},s:stP.get(id)||{tarija:0,cochabamba:0,santacruz:0},p:prod(id)})).filter(x=>x.p)
+    .sort((a,b)=>b.o.u30-a.o.u30||b.o.u90-a.o.u90).forEach(({id,o,s,p})=>L.push(csv([id,cap(p.modelo),cap(p.marca),p.categoria,p.corte||'',p.precio||'',S.costs.get(id)||'',o.u7,o.u30,o.u90,Math.round(o.bs90),o.s30.tarija||0,o.s30.cochabamba||0,o.s30.santacruz||0,s.tarija,s.cochabamba,s.santacruz,f(o.last)])));
+  // variantes
+  L.push('\n## Talla y color de cada modelo vendido en los últimos 90 días (stock actual por sucursal)');
+  L.push('id;talla;color;u7;u30;u90;u30_tja;u30_cba;u30_scz;stock_tja;stock_cba;stock_scz;ultima_venta');
+  [...V].sort((a,b)=>b[1].u30-a[1].u30||b[1].u90-a[1].u90).forEach(([k,o])=>{const [p,t,c]=k.split('~');const s=stV.get(k)||{tarija:0,cochabamba:0,santacruz:0};
+    L.push(csv([p,t,c,o.u7,o.u30,o.u90,o.s30.tarija,o.s30.cochabamba,o.s30.santacruz,s.tarija,s.cochabamba,s.santacruz,f(o.last)]))});
+  return L.join('\n')
+}
+function iaMd(src){
+  const inl=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g,'$1<i>$2</i>').replace(/(^|\W)_([^_\n]+)_(?!\w)/g,'$1<i>$2</i>');
+  const lines=String(src).split('\n');let h='',i=0;
+  while(i<lines.length){const l=lines[i];
+    if(/^\s*\|.*\|\s*$/.test(l)){const rows=[];while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){rows.push(lines[i]);i++}
+      const cells=r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());const body=rows.filter(r=>!/^\s*\|[\s:|-]+\|\s*$/.test(r));
+      h+='<div class="tbl-wrap"><table class="t">'+body.map((r,ri)=>'<tr>'+cells(r).map((c,ci)=>ri===0&&rows.length>1&&/^\s*\|[\s:|-]+\|\s*$/.test(rows[1])?`<th class="${ci?'':'l'}">${inl(c)}</th>`:`<td class="${ci?'':'l'}">${inl(c)}</td>`).join('')+'</tr>').join('')+'</table></div>';continue}
+    if(/^\s*([-*]|\d+[.)])\s+/.test(l)){const ol=/^\s*\d/.test(l);let it='';while(i<lines.length&&/^\s*([-*]|\d+[.)])\s+/.test(lines[i])){it+='<li>'+inl(lines[i].replace(/^\s*([-*]|\d+[.)])\s+/,''))+'</li>';i++}h+=ol?`<ol>${it}</ol>`:`<ul>${it}</ul>`;continue}
+    const m=l.match(/^(#{1,4})\s+(.*)/);if(m){h+=`<h${Math.min(m[1].length+1,4)}>${inl(m[2])}</h${Math.min(m[1].length+1,4)}>`;i++;continue}
+    if(/^\s*(---+|\*\*\*+)\s*$/.test(l)){h+='<hr>';i++;continue}
+    if(!l.trim()){i++;continue}
+    let p=l;i++;while(i<lines.length&&lines[i].trim()&&!/^\s*(\||[-*]\s|\d+[.)]\s|#)/.test(lines[i])){p+='\n'+lines[i];i++}h+='<p>'+inl(p).replace(/\n/g,'<br>')+'</p>'}
+  return h
+}
+function iaMsgHtml(m,i){
+  if(m.role==='user')return `<div class="ia-msg ia-u"><div>${esc(m.content)}</div></div>`;
+  const err=m.content.indexOf('[[ERROR]]');const txt=err>=0?m.content.slice(0,err):m.content;const em=err>=0?m.content.slice(err+9).trim():'';
+  return `<div class="ia-msg ia-a" ${i!=null?`id="ia-m${i}"`:''}>${txt.trim()?iaMd(txt):(m.live?'<p class="muted">Analizando tus ventas y tu stock… puede tardar uno o dos minutos.</p>':'')}${em?`<div class="ia-err">${esc(em)}</div>`:''}${!m.live&&txt.trim()?`<div class="ia-tools"><button class="btn sec sm" data-act="ia-copy" data-i="${i}">Copiar</button></div>`:''}</div>`
+}
+VIEWS.ia=()=>{
+  const st=iaState();
+  const chips=IA_PRESETS.map(([t],k)=>`<button class="btn ${k?'sec':''} sm" data-act="ia-preset" data-i="${k}" ${st.busy?'disabled':''}>${t}</button>`).join('');
+  return `<div class="card"><div class="card-head"><h2>Asistente IA</h2><p>Claude analiza las ventas y el stock reales de tus tres sucursales y la tienda online, y te dice qué reponer, qué se vende rápido y qué no se mueve. Puedes hacerle preguntas sobre la respuesta.</p></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${chips}${st.msgs.length?`<span class="sp" style="flex:1"></span><button class="btn sec sm" data-act="ia-new" ${st.busy?'disabled':''}>Nueva conversación</button>`:''}</div></div>
+  ${st.msgs.length?`<div class="card ia-chat" id="ia-chat">${st.msgs.map((m,i)=>iaMsgHtml(m,i)).join('')}</div>`:''}
+  <div class="card">${st.err?`<div class="ia-err" style="margin:0 0 10px">${esc(st.err)}</div>`:''}<div class="ia-in"><textarea id="ia-q" data-keep rows="2" placeholder="${st.msgs.length?'Pregunta algo sobre el análisis…':'Escribe tu pregunta, por ejemplo: ¿qué tallas de hoodies se agotaron en Santa Cruz?'}" ${st.busy?'disabled':''}>${esc(st.q||'')}</textarea><button class="btn" data-act="ia-send" ${st.busy?'disabled':''}>${st.busy?'Pensando…':'Preguntar'}</button></div>
+  <p class="note">Cada consulta usa tu cuenta de Claude (cuesta centavos de dólar). Los datos se envían a Claude solo para responder.</p></div>`
+};
+async function iaPreguntar(q){
+  const st=iaState();q=String(q||'').trim();if(!q||st.busy)return;
+  if(!st.msgs.length)st.datos=iaDatos();
+  // el cuadro de texto bloquea el redibujado mientras tiene el foco
+  const ae=document.activeElement;if(ae&&ae.id==='ia-q')ae.blur();pendingRender=false;
+  st.msgs.push({role:'user',content:q});const ans={role:'assistant',content:'',live:true};st.msgs.push(ans);st.busy=true;st.q='';st.err='';render();
+  const chat=$('ia-chat');if(chat)chat.lastElementChild.scrollIntoView({behavior:'smooth',block:'start'});
+  const pinta=()=>{const el=$('ia-m'+(st.msgs.length-1));if(el)el.outerHTML=iaMsgHtml(ans,st.msgs.length-1)};
+  try{
+    const {data:{session}}=await Store.sb.auth.getSession();
+    const r=await fetch(IA_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+(session?session.access_token:'')},
+      body:JSON.stringify({datos:st.datos,mensajes:st.msgs.filter(m=>m!==ans).map(m=>({role:m.role,content:m.content.replace(/\n*\[\[ERROR\]\][\s\S]*$/,'')})).filter(m=>m.content.trim())})});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||('Error '+r.status))}
+    const rd=r.body.getReader();const dec=new TextDecoder();let t=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;ans.content+=dec.decode(value,{stream:true});const n=Date.now();if(n-t>250){t=n;pinta()}}
+  }catch(e){ans.content+=(ans.content?'\n\n':'')+'[[ERROR]] '+(e&&e.message&&!/fetch/i.test(e.message)?e.message:'No se pudo conectar con el asistente. Revisa tu internet e intenta de nuevo.')}
+  ans.live=false;st.busy=false;{const a2=document.activeElement;if(a2&&a2.id==='ia-q')a2.blur();pendingRender=false}
+  st.err='';
+  // si falló sin escribir nada, se quitan la pregunta y la respuesta vacía para poder reintentar
+  if(!ans.content.replace(/\[\[ERROR\]\][\s\S]*$/,'').trim()){st.msgs.splice(-2);st.q=q;st.err=(ans.content.split('[[ERROR]]')[1]||'').trim()||'No se pudo completar. Intenta de nuevo.';if(!st.msgs.length)st.datos=null}
+  render()
+}
+
 // Team
 VIEWS.equipo=()=>{
   const rows=S.perfiles.filter(p=>p.id!==myId).map(p=>`<tr><td class="l"><b>${esc(p.nombre||p.email)}</b><div class="muted sm">${esc(p.email||'')}</div></td><td class="l"><select data-act-change="perfil-suc" data-id="${esc(p.id)}"><option value="">Sin asignar</option>${BR.map(b=>`<option value="${b.id}" ${p.sucursal===b.id?'selected':''}>${b.n}</option>`).join('')}</select></td><td class="l"><select data-act-change="perfil-rol" data-id="${esc(p.id)}"><option value="vendedor" ${p.rol==='vendedor'?'selected':''}>Vendedor</option><option value="admin" ${p.rol==='admin'?'selected':''}>Dueño</option></select></td><td class="l">${!p.activo?'<span class="pill bad">Desactivado</span>':p.rol==='admin'?'<span class="pill">Dueño</span>':p.sucursal?'<span class="pill" style="color:var(--good)">Puede vender</span>':'<span class="pill warn">Sin sucursal</span>'}</td><td><button class="btn sm ${p.activo?'sec':''}" data-act="perfil-activo" data-id="${esc(p.id)}">${p.activo?'Desactivar':'Activar'}</button></td></tr>`).join('');
@@ -686,6 +796,7 @@ function openModal(html){const m=$('modal');m.innerHTML=`<div class="mbox">${htm
 function closeModal(){const m=$('modal');m.classList.remove('on');m.innerHTML='';render()}
 $('modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('modal').classList.contains('on'))closeModal()});
+document.addEventListener('keydown',e=>{if(e.target&&e.target.id==='ia-q'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();iaPreguntar(e.target.value)}});
 
 const lineRow=(v)=>`<div class="lrow"><input type="text" class="l-p" list="dl-prod" placeholder="Modelo · Marca · Categoría" value="${esc(v&&v.p||'')}"><input type="text" class="l-t" list="dl-talla" placeholder="Talla" value="${esc(v&&v.t||'')}"><input type="text" class="l-c" list="dl-color" placeholder="Color" value="${esc(v&&v.c||'')}"><input type="number" class="l-q" min="1" step="1" value="${v&&v.q||1}"><button class="btn sec sm" data-act="rm-line" aria-label="Quitar línea">×</button></div>`;
 function openMov(tipo,dropId){
@@ -809,6 +920,10 @@ document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
   switch(a){
     case 'tab':ui.tab=el.dataset.v;ui.q='';ui.confirm=null;render();break;
+    case 'ia-preset':iaPreguntar(IA_PRESETS[+el.dataset.i][1]);break;
+    case 'ia-send':{const t=$('ia-q');iaPreguntar(t?t.value:'');break}
+    case 'ia-new':ui.ia=null;render();break;
+    case 'ia-copy':{const m=iaState().msgs[+el.dataset.i];if(m){try{await navigator.clipboard.writeText(m.content.replace(/\n*\[\[ERROR\]\][\s\S]*$/,''));toast('Copiado')}catch(er){toast('No se pudo copiar')}}break}
     case 'set':ui[el.dataset.k]=el.dataset.v;if(el.dataset.k==='branch'&&ui.cart.length){ui.cart=[];toast('Cambiaste de sucursal: se vació el carrito')}render();break;
     case 'close':closeModal();break;
     case 'pick':openPicker(el.dataset.p);break;
@@ -876,7 +991,7 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('input',e=>{
-  const t=e.target;if(t.dataset&&t.dataset.colc!=null&&ui.colm){const r=ui.colm.items[+t.dataset.colc];if(r)r.c=t.value}if(t.dataset&&t.dataset.nf){ui.nf[t.dataset.nf]=t.value}
+  const t=e.target;if(t.id==='ia-q'&&ui.ia)ui.ia.q=t.value;if(t.dataset&&t.dataset.colc!=null&&ui.colm){const r=ui.colm.items[+t.dataset.colc];if(r)r.c=t.value}if(t.dataset&&t.dataset.nf){ui.nf[t.dataset.nf]=t.value}
   if(t.dataset&&t.dataset.nfl){const l=ui.nf.lines[+t.dataset.i];if(l)l[t.dataset.nfl]=t.value}
 });
 document.addEventListener('change',async e=>{

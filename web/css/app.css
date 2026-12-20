@@ -185,3 +185,17 @@ table.t tr.sub td{background:var(--surface-2);font-size:13px}
 .splash h1{font-size:24px}
 
 @media print{.topbar,.tabs,.noprint,.toast{display:none!important}body{background:#fff}.card{box-shadow:none;break-inside:avoid}}
+/* Asistente IA */
+.ia-chat{display:grid;gap:14px}
+.ia-msg{min-width:0;overflow-wrap:anywhere;line-height:1.55}
+.ia-u{justify-self:end;max-width:min(680px,92%);background:var(--accent);color:var(--accent-ink);padding:10px 14px;border-radius:14px 14px 4px 14px;white-space:pre-wrap}
+.ia-a{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.ia-a h2,.ia-a h3,.ia-a h4{margin:14px 0 6px;font-size:16px}.ia-a h2:first-child,.ia-a h3:first-child{margin-top:0}
+.ia-a p{margin:6px 0}.ia-a ul,.ia-a ol{margin:6px 0;padding-left:22px}.ia-a li{margin:3px 0}
+.ia-a .tbl-wrap{margin:8px 0}.ia-a code{background:var(--surface);padding:1px 5px;border-radius:4px;font-size:.92em}
+.ia-a hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.ia-tools{margin-top:10px;display:flex;gap:6px}
+.ia-err{background:var(--bad-bg);color:var(--bad);border-radius:8px;padding:8px 12px;margin-top:8px;font-size:14px}
+.ia-in{display:flex;gap:8px;align-items:flex-end}.ia-in textarea{flex:1;min-width:0;resize:vertical;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+@media (max-width:560px){.ia-in{flex-direction:column;align-items:stretch}}
+.ia-a td,.ia-a th{overflow-wrap:normal;word-break:normal}
