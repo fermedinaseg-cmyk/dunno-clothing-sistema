@@ -126,7 +126,15 @@ try {
       console.log(`✔ entries: ${sobran.length} conteos anteriores reemplazados`);
     }
   }
-  if (!args.has('--sin-historial')) await subirDocs('hist', leer('hist.json'));
+  if (!args.has('--sin-historial')) {
+    const hist = leer('hist.json');
+    await subirDocs('hist', hist);
+    // Aviso si el sistema ya tiene ventas registradas en los meses del historial (se contarían dos veces en reportes)
+    const meses = new Set(hist.map((h) => h.id));
+    const mes = (ts) => { const d = new Date(ts - 4 * 3600000); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+    const dobles = (await leerColeccion('sales')).filter((v) => !v.data.anulada && !v.data.online && meses.has(`${mes(v.data.ts)}_${v.data.sucursal}`));
+    console.log(`  ventas del sistema en meses del historial: ${dobles.length}`);
+  }
   // Ajustes de la tienda online: solo se crean si todavía no existen (no pisa lo que ya configuraste)
   const { data: yaHay } = await sb.from('docs').select('id').eq('coleccion', 'settings').eq('id', 'tienda').maybeSingle();
   if (!yaHay) await subirDocs('settings', [{ id: 'tienda', data: leer('settings.json') }]);
