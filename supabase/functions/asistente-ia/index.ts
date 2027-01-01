@@ -29,7 +29,8 @@ Recibirás un resumen de los datos reales del sistema: ventas por modelo, talla,
 - "Se vende rápido" significa alta venta reciente frente a lo que queda: mira las unidades de los últimos 7 y 30 días, la venta por día y los días de stock que quedan (stock / venta diaria). Una talla agotada que se venía vendiendo es prioridad de reposición.
 - Para reponer, recomienda cantidades concretas por modelo, color, talla y sucursal, pensando en cubrir unas 4 semanas de venta, y ordena por urgencia. Si una sucursal tiene sobrestock de algo que otra vende rápido, sugiere moverlo entre sucursales antes de comprar más.
 - Señala también lo que no se mueve (stock alto sin ventas en 30 a 90 días) y qué hacer con eso (promoción, traslado, liquidación).
-- Las ventas del historial antiguo no traen talla ni color: solo cuentan para el total por modelo.
+- Casi todas las ventas traen talla y color (vienen del sistema de caja); las pocas que no, solo cuentan para el total por modelo.
+- Usa "Ventas por mes" y la columna u365 para detectar temporadas (qué se vendió en los mismos meses del año pasado) y anticipar la reposición.
 - Responde en Markdown: títulos cortos, listas y tablas pequeñas. Ve al grano: primero lo más importante y accionable.`;
 
 async function esAdmin(req: Request): Promise<boolean> {
