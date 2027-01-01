@@ -176,12 +176,14 @@ alimenta el historial de ventas, los reportes y el Asistente IA. El stock sigue 
 - Si cambias la contraseña del sistema de caja, actualiza el secreto `VENTAS_CLAVE`.
 - Los registros de GitHub solo muestran qué meses se actualizaron, nunca montos ni datos de ventas.
 
-## Agregar vendedores
-1. Supabase → **Authentication → Users → Add user** (correo, contraseña y *Auto Confirm User*).
-2. Pásale al vendedor el enlace del sistema, su correo y su contraseña.
-3. En el sistema entra a **Equipo** y elige su sucursal. Hasta entonces no puede vender.
+## Agregar vendedores (usuarios de sucursal)
+1. La primera vez, ejecuta `supabase/vendedores.sql` en Supabase → SQL Editor (activa el descuento máximo).
+2. En el sistema entra a **Equipo → Crear usuario de sucursal**: elige la sucursal y escribe un usuario
+   (por ejemplo `tarija1`), el nombre de la persona y una contraseña.
+3. Entrégale el enlace del sistema, su usuario y su contraseña. Entra con el usuario, sin correo.
 
-Desde **Equipo** también puedes desactivar a alguien que ya no trabaja contigo.
+Desde **Equipo** también puedes cambiarle la contraseña, fijar el **descuento máximo** que pueden dar los vendedores
+y **desactivar** a alguien que ya no trabaja contigo (ya no puede ni iniciar sesión).
 
 ## Qué ve cada persona
 
@@ -192,6 +194,8 @@ Desde **Equipo** también puedes desactivar a alguien que ya no trabaja contigo.
 | Ventas | Todas, y puede anularlas | Solo las que él registró |
 | Descargar catálogo, imagen y texto para clientes | Sí | Sí |
 | Subir fotos y cambiar precios | Sí | No |
+| Descuentos | Sin límite | Hasta el máximo que fijes en Equipo |
+| Anular o editar ventas, reportes, asistente IA | Sí | No |
 
 Estas reglas las aplica la base de datos, no solo la pantalla: aunque un vendedor intente saltarse el sistema, no puede leer ventas ajenas ni escribir en el inventario. Al registrar una venta, la base de datos comprueba el stock, usa el precio oficial y no deja vender más de lo que hay, incluso si dos vendedores venden la última prenda al mismo tiempo.
 

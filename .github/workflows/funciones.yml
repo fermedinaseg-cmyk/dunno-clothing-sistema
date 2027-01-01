@@ -55,3 +55,6 @@ jobs:
       - name: Publicar la función asistente-ia
         if: env.LISTO == '1'
         run: supabase functions deploy asistente-ia --yes --project-ref "$REF" --no-verify-jwt
+      - name: Publicar la función usuarios
+        if: env.LISTO == '1'
+        run: supabase functions deploy usuarios --yes --project-ref "$REF" --no-verify-jwt

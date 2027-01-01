@@ -219,6 +219,19 @@ $$;
 revoke all on function public.stock_actual(text) from public, anon;
 grant execute on function public.stock_actual(text) to authenticated;
 
+-- Descuento máximo (%) que puede dar un vendedor. Se guarda en docs settings/vendedores.
+create or replace function public.limite_descuento()
+returns numeric
+language sql stable security definer
+set search_path = public
+as $$
+  select coalesce((select (d.data ->> 'desc_max_pct')::numeric
+                     from public.docs d
+                    where d.coleccion = 'settings' and d.id = 'vendedores'), 15);
+$$;
+revoke all on function public.limite_descuento() from public, anon;
+grant execute on function public.limite_descuento() to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- 4. Registrar una venta (valida stock, precio y sucursal; evita vender de más)
 --    p_items: [{"p":"id-producto","t":"M","c":"Negro","q":1}, ...]
@@ -245,6 +258,7 @@ declare
   r        record;
   v_disp   integer;
   v_precio numeric;
+  v_max    numeric;
 begin
   if v_uid is null then
     raise exception 'No autenticado';
@@ -295,6 +309,13 @@ begin
 
   if v_desc > v_bruto then
     raise exception 'El descuento no puede superar el subtotal';
+  end if;
+  -- Los vendedores tienen un descuento máximo (el dueño lo cambia en la pestaña Equipo)
+  if not public.es_admin() then
+    v_max := public.limite_descuento();
+    if v_desc > round(v_bruto * v_max / 100, 2) then
+      raise exception 'El descuento máximo para vendedores es % %% (Bs % en esta venta)', v_max, round(v_bruto * v_max / 100, 2);
+    end if;
   end if;
   v_total := v_bruto - v_desc;
 
