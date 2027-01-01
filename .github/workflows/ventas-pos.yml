@@ -1,26 +1,43 @@
 name: Sistema de ventas (caja)
-# Se ejecuta a mano: GitHub > Actions > "Sistema de ventas (caja)" > Run workflow.
-# Necesita los secretos VENTAS_USUARIO y VENTAS_CLAVE (tu usuario del sistema de ventas).
-# Los registros solo muestran estructura y cantidades, nunca datos de ventas.
+# Trae las ventas del sistema de caja al historial (con talla, color y forma de pago), todas las noches.
+# También se puede ejecutar a mano: GitHub > Actions > "Sistema de ventas (caja)" > Run workflow.
+# Secretos: VENTAS_USUARIO, VENTAS_CLAVE, SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY.
+# Los registros solo muestran cantidades de meses y porcentajes, nunca datos de ventas.
 on:
+  schedule:
+    - cron: '23 5 * * *'   # 01:23 hora de Bolivia
   workflow_dispatch:
     inputs:
       modo:
-        description: 'explorar'
+        description: 'sincronizar o explorar'
         required: false
-        default: 'explorar'
+        default: 'sincronizar'
+      desde:
+        description: 'Rehacer desde este mes (AAAA-MM). Vacío = mes actual y anterior'
+        required: false
+        default: ''
+concurrency:
+  group: ventas-pos
+  cancel-in-progress: false
 jobs:
   ventas:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Instalar dependencias
+        working-directory: scripts
+        run: npm install --no-audit --no-fund
       - name: Conectar con el sistema de ventas
         working-directory: scripts
         env:
           VENTAS_USUARIO: ${{ secrets.VENTAS_USUARIO }}
           VENTAS_CLAVE: ${{ secrets.VENTAS_CLAVE }}
-          MODO: ${{ github.event.inputs.modo }}
-        run: node ventas_pos.mjs "$MODO"
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MODO: ${{ github.event.inputs.modo || 'sincronizar' }}
+          DESDE: ${{ github.event.inputs.desde }}
+        run: node ventas_pos.mjs "$MODO" "$DESDE"

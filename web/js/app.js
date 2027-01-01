@@ -68,7 +68,7 @@ if(admin){
   sub('promos',s=>{S.promos=s.docs.map(d=>({id:d.id,...d.data()}))},'pr');
   sub('costs',s=>{S.costs=new Map(s.docs.map(d=>[d.id,d.data().costo]))},'c');
   sub('entries',s=>{S.entries=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);refreshStock()},'e');
-  sub('hist',s=>{S.histSales=s.docs.flatMap(d=>((d.data().tickets)||[]).map((t,i)=>({id:'h:'+d.id+':'+i,hist:true,ts:t.ts,sucursal:t.s,items:t.i.map(a=>({p:a[0],t:'—',c:'—',q:a[1],pr:a[2]})),bruto:t.b,desc:t.d,total:t.n,pago:t.pg,by:null})))},'h');
+  sub('hist',s=>{S.histSales=s.docs.flatMap(d=>((d.data().tickets)||[]).map((t,i)=>({id:'h:'+d.id+':'+i,hist:true,ts:t.ts,sucursal:t.s,items:t.i.map(a=>({p:a[0],t:a[3]||'—',c:a[4]||'—',q:a[1],pr:a[2]})),bruto:t.b,desc:t.d,total:t.n,pago:t.pg,by:null})))},'h');
 }else{S.loaded.e=true;S.loaded.o=true}
 sub('sales',s=>{S.sales=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.ts-a.ts);refreshStock()},'s');
 let stT=null;
