@@ -1,8 +1,12 @@
 // Conexión con el sistema de ventas (caja) de las sucursales.
 // Uso: node ventas_pos.mjs explorar
-//   Inicia sesión con VENTAS_USUARIO / VENTAS_CLAVE y muestra SOLO la estructura de lo que devuelve la API
-//   (códigos HTTP, cantidades y nombres de campos). Nunca imprime montos, nombres ni datos de ventas:
-//   el repositorio es público y los registros de GitHub Actions también.
+//        node ventas_pos.mjs sincronizar [AAAA-MM-DD]
+//   explorar: muestra SOLO la estructura de lo que devuelve la API (códigos HTTP, cantidades y nombres de campos).
+//   sincronizar: trae las ventas de la caja (con talla, color y forma de pago de cada venta) al historial
+//     (colección "hist", un documento por mes y sucursal). Sin fecha, rehace el mes actual y el anterior;
+//     con fecha, rehace desde ese mes. El historial no descuenta stock: solo alimenta reportes y el asistente IA.
+//   Nunca imprime montos, nombres ni datos de ventas: el repositorio es público y los registros de GitHub también.
+//   Necesita VENTAS_USUARIO / VENTAS_CLAVE y, para sincronizar, SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY.
 const API = process.env.VENTAS_API || 'https://redundant-lissie-sistemastarija-f43f7092.koyeb.app/api';
 const SUCURSALES = { 1: 'tarija', 2: 'cochabamba', 3: 'santacruz' };
 
@@ -73,9 +77,121 @@ async function explorar() {
   console.log(`inventario-export → HTTP ${ie.status}, ${Array.isArray(ie.json) ? ie.json.length : '?'} filas; estructura: ${forma(Array.isArray(ie.json) ? ie.json[0] : ie.json)}`);
 }
 
+
+// ---------- sincronizar ----------
+const CATS = { buzo: 'Buzo', hoddie: 'Hoodie', hoodie: 'Hoodie', polera: 'Polera', shorts: 'Shorts', short: 'Shorts',
+  'pantalón': 'Pantalón', pantalon: 'Pantalón', chaqueta: 'Chaqueta', chaleco: 'Chaleco', polo: 'Polo', 'manga cero': 'Manga cero' };
+// Mismas reglas que scripts/importar_inventario.py, para que los ids coincidan con los productos cargados
+const slug = (x) => String(x).normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const categoria = (c) => { c = String(c || '').trim().replace(/\s+/g, ' '); return CATS[c.toLowerCase()] || (c.slice(0, 1).toUpperCase() + c.slice(1).toLowerCase()); };
+const colorDe = (x) => { x = String(x || '').trim().toLowerCase().replace(/~/g, '').replace(/\s+/g, ' '); return x.slice(0, 1).toUpperCase() + x.slice(1); };
+const tallaDe = (t) => { t = String(t ?? '').trim(); return /^\d+(\.0+)?$/.test(t) ? String(parseInt(t, 10)) : t; };
+const pidDe = (modelo, marca, cat) => {
+  modelo = String(modelo || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  cat = categoria(cat);
+  return slug(`${modelo}-${String(marca || '').trim().toUpperCase()}-${cat === 'Hoodie' ? 'Hoddie' : cat}`);
+};
+// "2026-12-31T21:37:00" sin zona = hora de Bolivia (UTC-4)
+const tsDe = (f) => { f = String(f); return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(f) ? f : f.replace(' ', 'T') + '-04:00'); };
+const mesDe = (ts) => { const d = new Date(ts - 4 * 3600000); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+async function enParalelo(lista, n, fn) {
+  const out = new Array(lista.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < lista.length) { const k = i++; out[k] = await fn(lista[k]); } }));
+  return out;
+}
+
+async function sincronizar(desdeArg) {
+  const { createClient } = await import('@supabase/supabase-js');
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY');
+  const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  await login();
+  const ahora = new Date(Date.now() - 4 * 3600000);
+  let desde;
+  if (desdeArg && /^\d{4}-\d{2}(-\d{2})?$/.test(desdeArg)) desde = desdeArg.slice(0, 7) + '-01';
+  else { const d = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth() - 1, 1)); desde = d.toISOString().slice(0, 10); }
+  const hasta = ahora.toISOString().slice(0, 10);
+  console.log(`Sincronizando desde ${desde.slice(0, 7)} hasta hoy`);
+
+  // Variantes -> modelo, talla y color (del reporte de inventario de cada sucursal)
+  const variantes = new Map();
+  for (const id of Object.keys(SUCURSALES)) {
+    const r = await pedir(`/dashboard/inventario-export?idSucursal=${id}`);
+    if (r.status !== 200 || !Array.isArray(r.json)) throw new Error(`inventario-export HTTP ${r.status}`);
+    for (const v of r.json) variantes.set(v.id_variante, { p: pidDe(v.nombre_modelo, v.marca, v.categoria), t: tallaDe(v.talla), c: colorDe(v.color) });
+  }
+  // Modelos (para ventas de variantes que ya no figuran en el inventario): nombre, marca y categoría por id_modelo
+  const modelos = new Map();
+  for (const v of (await pedir('/dashboard/inventario-export')).json || []) modelos.set(v.id_modelo, pidDe(v.nombre_modelo, v.marca, v.categoria));
+
+  // Historial actual: se reutilizan las líneas de ventas ya traídas (no se vuelven a pedir)
+  const { data: previos, error: e1 } = await sb.from('docs').select('id,data').eq('coleccion', 'hist');
+  if (e1) throw new Error('hist: ' + e1.message);
+  const yaTraidas = new Map();
+  for (const d of previos || []) for (const t of d.data.tickets || []) if (t.v) yaTraidas.set(t.v, t.i);
+
+  const docs = new Map(); // "AAAAMM_sucursal" -> tickets
+  let nuevas = 0, sinVariante = 0, lineas = 0;
+  for (const [id, suc] of Object.entries(SUCURSALES)) {
+    const r = await pedir(`/venta?idSucursal=${id}&fecha=${desde}&fecha_fin=${hasta}`);
+    if (r.status !== 200 || !Array.isArray(r.json)) throw new Error(`/venta ${suc}: HTTP ${r.status}`);
+    const ventas = r.json.filter((v) => v.estado_venta !== false);
+    const detalles = await enParalelo(ventas, 4, async (v) => {
+      const prev = yaTraidas.get(v.id_venta);
+      if (prev && prev.every((l) => l[3] && l[3] !== '—')) return prev;
+      nuevas++;
+      for (let intento = 0; intento < 3; intento++) {
+        const d = await pedir(`/venta/${v.id_venta}`);
+        if (d.status === 200 && d.json) {
+          return (d.json.detalle_venta || []).map((l) => {
+            const va = variantes.get(l.id_variante);
+            const p = va ? va.p : (modelos.get(l.id_modelo) || `modelo-${l.id_modelo}`);
+            return [p, Number(l.cantidad) || 0, r2(l.precio_unitario), va ? va.t : '—', va ? va.c : '—'];
+          });
+        }
+        await new Promise((ok) => setTimeout(ok, 1500 * (intento + 1)));
+      }
+      throw new Error(`No pude leer el detalle de una venta (${suc})`);
+    });
+    ventas.forEach((v, k) => {
+      const ts = tsDe(v.fecha_venta);
+      const i = detalles[k];
+      lineas += i.length;
+      sinVariante += i.filter((l) => !l[3] || l[3] === '—').length;
+      const b = r2(i.reduce((s, l) => s + l[1] * l[2], 0));
+      const t = { ts, s: suc, v: v.id_venta, i, b, d: r2(v.descuento), n: r2(v.total),
+        pg: { ef: r2(v.monto_efectivo), qr: r2(v.monto_qr), tj: r2(v.monto_tarjeta), gc: r2(v.monto_giftcard) } };
+      const key = `${mesDe(ts)}_${suc}`;
+      if (!docs.has(key)) docs.set(key, []);
+      docs.get(key).push(t);
+    });
+  }
+  // Solo se reemplazan los meses que la caja devolvió; los demás meses del historial se conservan
+  const mesesPedidos = new Set();
+  for (let d = new Date(desde + 'T12:00:00Z'); d.toISOString().slice(0, 7) <= hasta.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) mesesPedidos.add(d.toISOString().slice(0, 7).replace('-', ''));
+  const filas = [...docs].filter(([k]) => mesesPedidos.has(k.slice(0, 6)))
+    .map(([id, tickets]) => ({ coleccion: 'hist', id, data: { fuente: 'caja', actualizado: Date.now(), tickets: tickets.sort((a, b) => a.ts - b.ts) } }));
+  for (let k = 0; k < filas.length; k += 20) {
+    const { error } = await sb.from('docs').upsert(filas.slice(k, k + 20));
+    if (error) throw new Error('hist: ' + error.message);
+  }
+  // Comparación con lo que había (solo porcentajes, sin montos)
+  const antes = new Map((previos || []).map((d) => [d.id, d.data]));
+  for (const f of filas.sort((a, b) => a.id.localeCompare(b.id))) {
+    const a = antes.get(f.id);
+    const tot = (ts) => ts.reduce((s, t) => s + (t.n || 0), 0);
+    const cmp = a && a.fuente !== 'caja' && tot(a.tickets || []) ? ` — frente al Excel cargado antes: ${(((tot(f.data.tickets) / tot(a.tickets)) - 1) * 100).toFixed(2)}%` : '';
+    console.log(`  ✔ ${f.id}${cmp}`);
+  }
+  console.log(`✔ ${filas.length} meses actualizados; ${nuevas} ventas nuevas; ${lineas ? ((1 - sinVariante / lineas) * 100).toFixed(1) : 100}% de las líneas con talla y color`);
+}
+
 const modo = process.argv[2] || 'explorar';
 try {
   if (modo === 'explorar') await explorar();
+  else if (modo === 'sincronizar') await sincronizar(process.argv[3]);
   else throw new Error('Modo desconocido: ' + modo);
 } catch (e) {
   console.error('✖ ' + e.message);

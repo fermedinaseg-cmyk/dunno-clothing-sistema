@@ -127,7 +127,11 @@ try {
     }
   }
   if (!args.has('--sin-historial')) {
-    const hist = leer('hist.json');
+    // Los meses que ya vienen de la caja (sincronizados con talla y color) no se pisan con el Excel
+    const { data: deCaja } = await sb.from('docs').select('id').eq('coleccion', 'hist').eq('data->>fuente', 'caja');
+    const caja = new Set((deCaja || []).map((d) => d.id));
+    const hist = leer('hist.json').filter((h) => !caja.has(h.id));
+    if (caja.size) console.log(`  historial: ${caja.size} meses ya sincronizados con la caja, se conservan`);
     await subirDocs('hist', hist);
     // Aviso si el sistema ya tiene ventas registradas en los meses del historial (se contarían dos veces en reportes)
     const meses = new Set(hist.map((h) => h.id));
