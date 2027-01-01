@@ -15,11 +15,11 @@ function forma(v, prof = 0) {
   return v === null ? 'null' : typeof v;
 }
 
-let usuarioId = null; // la app oficial envía el id del usuario con sesión iniciada en la cabecera idUsuario
+let usuarioId = null; // la app oficial envía el id del usuario con sesión iniciada (X-Usuario-Id / idUsuario)
 
 async function pedir(ruta, { token, metodo = 'GET', cuerpo } = {}) {
   const h = { Accept: 'application/json' };
-  if (usuarioId) h.idUsuario = String(usuarioId);
+  if (usuarioId) { h.idUsuario = String(usuarioId); h['X-Usuario-Id'] = String(usuarioId); }
   if (cuerpo) h['Content-Type'] = 'application/json';
   if (token) h.Authorization = `Bearer ${token}`;
   const r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
