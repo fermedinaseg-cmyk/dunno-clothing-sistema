@@ -159,82 +159,84 @@ async function sincronizar(desdeArg) {
   const yaTraidas = new Map();
   for (const d of previos || []) for (const t of d.data.tickets || []) if (t.v) yaTraidas.set(t.v, t.i);
 
-  const docs = new Map(); // "AAAAMM_sucursal" -> tickets
-  let nuevas = 0, sinVariante = 0, lineas = 0;
-  for (const [id, suc] of Object.entries(SUCURSALES)) {
-    // Día por día: pedir rangos largos hace que el servidor de la caja corte la respuesta (HTTP 504)
-    const dias = [];
-    for (let d = new Date(desde + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= hasta; d.setUTCDate(d.getUTCDate() + 1)) dias.push(d.toISOString().slice(0, 10));
-    const porDia = await enParalelo(dias, 3, async (f) => {
-      for (let intento = 0; intento < 4; intento++) {
-        const r = await pedir(`/venta?idSucursal=${id}&fecha=${f}&fecha_fin=${f}`);
-        if (r.status === 200 && Array.isArray(r.json)) return r.json;
-        await new Promise((ok) => setTimeout(ok, 2000 * (intento + 1)));
-      }
-      throw new Error(`/venta ${suc}: no respondió para un día`);
-    });
-    const vistos = new Set();
-    const ventas = porDia.flat().filter((v) => v.estado_venta !== false && !vistos.has(v.id_venta) && vistos.add(v.id_venta));
-    const detalles = await enParalelo(ventas, 4, async (v) => {
-      const prev = yaTraidas.get(v.id_venta);
-      if (prev && prev.every((l) => l[3] && l[3] !== '—')) return prev.map((l) => [...l]);
-      nuevas++;
-      for (let intento = 0; intento < 3; intento++) {
-        const d = await pedir(`/venta/${v.id_venta}`);
-        if (d.status === 200 && d.json) {
-          return (d.json.detalle_venta || []).map((l) => {
-            const va = variantes.get(l.id_variante);
-            const p = va ? va.p : (modelos.get(l.id_modelo) || `modelo-${l.id_modelo}`);
-            return [p, Number(l.cantidad) || 0, r2(l.precio_unitario), va ? va.t : '—', va ? va.c : '—', l.id_modelo, l.id_variante];
-          });
-        }
-        await new Promise((ok) => setTimeout(ok, 1500 * (intento + 1)));
-      }
-      throw new Error(`No pude leer el detalle de una venta (${suc})`);
-    });
-    // Variantes agotadas no salen en el reporte de inventario: se buscan en la ficha completa del modelo
-    const faltan = new Set();
-    for (const i of detalles) for (const l of i) if (!l[3] || l[3] === '—') faltan.add(l[5]);
-    faltan.delete(undefined);
-    if (faltan.size) {
-      await enParalelo([...faltan], 3, (idm) => fichaModelo(idm));
-      for (const i of detalles) for (const l of i) {
-        const va = l[6] != null && variantes.get(l[6]);
-        if (va && (!l[3] || l[3] === '—')) { l[0] = va.p; l[3] = va.t; l[4] = va.c; }
-      }
-    }
-    for (const i of detalles) for (const l of i) l.length = 5;
-    ventas.forEach((v, k) => {
-      const ts = tsDe(v.fecha_venta);
-      const i = detalles[k];
-      lineas += i.length;
-      sinVariante += i.filter((l) => !l[3] || l[3] === '—').length;
-      const b = r2(i.reduce((s, l) => s + l[1] * l[2], 0));
-      const t = { ts, s: suc, v: v.id_venta, i, b, d: r2(v.descuento), n: r2(v.total),
-        pg: { ef: r2(v.monto_efectivo), qr: r2(v.monto_qr), tj: r2(v.monto_tarjeta), gc: r2(v.monto_giftcard) } };
-      const key = `${mesDe(ts)}_${suc}`;
-      if (!docs.has(key)) docs.set(key, []);
-      docs.get(key).push(t);
-    });
-  }
-  // Solo se reemplazan los meses que la caja devolvió; los demás meses del historial se conservan
-  const mesesPedidos = new Set();
-  for (let d = new Date(desde + 'T12:00:00Z'); d.toISOString().slice(0, 7) <= hasta.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) mesesPedidos.add(d.toISOString().slice(0, 7).replace('-', ''));
-  const filas = [...docs].filter(([k]) => mesesPedidos.has(k.slice(0, 6)))
-    .map(([id, tickets]) => ({ coleccion: 'hist', id, data: { fuente: 'caja', actualizado: Date.now(), tickets: tickets.sort((a, b) => a.ts - b.ts) } }));
-  for (let k = 0; k < filas.length; k += 20) {
-    const { error } = await sb.from('docs').upsert(filas.slice(k, k + 20));
-    if (error) throw new Error('hist: ' + error.message);
-  }
-  // Comparación con lo que había (solo porcentajes, sin montos)
+  // Mes por mes: cada mes se guarda apenas se termina, así una corrida cortada no pierde lo ya traído
   const antes = new Map((previos || []).map((d) => [d.id, d.data]));
-  for (const f of filas.sort((a, b) => a.id.localeCompare(b.id))) {
-    const a = antes.get(f.id);
-    const tot = (ts) => ts.reduce((s, t) => s + (t.n || 0), 0);
-    const cmp = a && a.fuente !== 'caja' && tot(a.tickets || []) ? ` — frente al Excel cargado antes: ${(((tot(f.data.tickets) / tot(a.tickets)) - 1) * 100).toFixed(2)}%` : '';
-    console.log(`  ✔ ${f.id}${cmp}`);
+  const tot = (ts) => ts.reduce((s, t) => s + (t.n || 0), 0);
+  let nuevas = 0, sinVariante = 0, lineas = 0, guardados = 0;
+  for (let m = new Date(desde + 'T12:00:00Z'); m.toISOString().slice(0, 7) <= hasta.slice(0, 7); m.setUTCMonth(m.getUTCMonth() + 1)) {
+    const mes = m.toISOString().slice(0, 7);
+    const dias = [];
+    for (let d = new Date(mes + '-01T12:00:00Z'); d.toISOString().slice(0, 7) === mes && d.toISOString().slice(0, 10) <= hasta; d.setUTCDate(d.getUTCDate() + 1)) dias.push(d.toISOString().slice(0, 10));
+    const docs = new Map(); // "AAAAMM_sucursal" -> tickets
+    for (const [id, suc] of Object.entries(SUCURSALES)) {
+      // Día por día: pedir rangos largos hace que el servidor de la caja corte la respuesta (HTTP 504)
+      const porDia = await enParalelo(dias, 4, async (f) => {
+        for (let intento = 0; intento < 4; intento++) {
+          const r = await pedir(`/venta?idSucursal=${id}&fecha=${f}&fecha_fin=${f}`);
+          if (r.status === 200 && Array.isArray(r.json)) return r.json;
+          await new Promise((ok) => setTimeout(ok, 2000 * (intento + 1)));
+        }
+        throw new Error(`/venta ${suc}: no respondió para un día`);
+      });
+      const vistos = new Set();
+      const ventas = porDia.flat().filter((v) => v.estado_venta !== false && !vistos.has(v.id_venta) && vistos.add(v.id_venta));
+      const detalles = await enParalelo(ventas, 6, async (v) => {
+        const prev = yaTraidas.get(v.id_venta);
+        if (prev && prev.every((l) => l[3] && l[3] !== '—')) return prev.map((l) => [...l]);
+        nuevas++;
+        for (let intento = 0; intento < 3; intento++) {
+          const d = await pedir(`/venta/${v.id_venta}`);
+          if (d.status === 200 && d.json) {
+            return (d.json.detalle_venta || []).map((l) => {
+              const va = variantes.get(l.id_variante);
+              const p = va ? va.p : (modelos.get(l.id_modelo) || `modelo-${l.id_modelo}`);
+              return [p, Number(l.cantidad) || 0, r2(l.precio_unitario), va ? va.t : '—', va ? va.c : '—', l.id_modelo, l.id_variante];
+            });
+          }
+          await new Promise((ok) => setTimeout(ok, 1500 * (intento + 1)));
+        }
+        throw new Error(`No pude leer el detalle de una venta (${suc})`);
+      });
+      // Variantes agotadas no salen en el reporte de inventario: se buscan en la ficha completa del modelo
+      const faltan = new Set();
+      for (const i of detalles) for (const l of i) if (!l[3] || l[3] === '—') faltan.add(l[5]);
+      faltan.delete(undefined);
+      if (faltan.size) {
+        await enParalelo([...faltan], 3, (idm) => fichaModelo(idm));
+        for (const i of detalles) for (const l of i) {
+          const va = l[6] != null && variantes.get(l[6]);
+          if (va && (!l[3] || l[3] === '—')) { l[0] = va.p; l[3] = va.t; l[4] = va.c; }
+        }
+      }
+      for (const i of detalles) for (const l of i) l.length = 5;
+      ventas.forEach((v, k) => {
+        const ts = tsDe(v.fecha_venta);
+        const i = detalles[k];
+        lineas += i.length;
+        sinVariante += i.filter((l) => !l[3] || l[3] === '—').length;
+        const b = r2(i.reduce((s, l) => s + l[1] * l[2], 0));
+        const t = { ts, s: suc, v: v.id_venta, i, b, d: r2(v.descuento), n: r2(v.total),
+          pg: { ef: r2(v.monto_efectivo), qr: r2(v.monto_qr), tj: r2(v.monto_tarjeta), gc: r2(v.monto_giftcard) } };
+        const key = `${mesDe(ts)}_${suc}`;
+        if (key.slice(0, 6) !== mes.replace('-', '')) return; // por si una venta cae al borde del mes
+        if (!docs.has(key)) docs.set(key, []);
+        docs.get(key).push(t);
+      });
+    }
+    // Solo se reemplazan los meses que la caja devolvió; los demás meses del historial se conservan
+    const filas = [...docs].map(([id, tickets]) => ({ coleccion: 'hist', id, data: { fuente: 'caja', actualizado: Date.now(), tickets: tickets.sort((a, b) => a.ts - b.ts) } }));
+    if (!filas.length) { console.log(`  · ${mes}: sin ventas en la caja`); continue; }
+    const { error } = await sb.from('docs').upsert(filas);
+    if (error) throw new Error('hist: ' + error.message);
+    guardados += filas.length;
+    // Comparación con lo que había (solo porcentajes, sin montos)
+    for (const f of filas.sort((a, b) => a.id.localeCompare(b.id))) {
+      const a = antes.get(f.id);
+      const cmp = a && a.fuente !== 'caja' && tot(a.tickets || []) ? ` — frente al Excel cargado antes: ${(((tot(f.data.tickets) / tot(a.tickets)) - 1) * 100).toFixed(2)}%` : '';
+      console.log(`  ✔ ${f.id}${cmp}`);
+    }
   }
-  console.log(`✔ ${filas.length} meses actualizados; ${nuevas} ventas nuevas; ${lineas ? ((1 - sinVariante / lineas) * 100).toFixed(1) : 100}% de las líneas con talla y color`);
+  console.log(`✔ ${guardados} documentos (mes y sucursal) actualizados; ${nuevas} ventas nuevas; ${lineas ? ((1 - sinVariante / lineas) * 100).toFixed(1) : 100}% de las líneas con talla y color`);
 }
 
 const modo = process.argv[2] || 'explorar';
