@@ -135,9 +135,19 @@ async function sincronizar(desdeArg) {
   const docs = new Map(); // "AAAAMM_sucursal" -> tickets
   let nuevas = 0, sinVariante = 0, lineas = 0;
   for (const [id, suc] of Object.entries(SUCURSALES)) {
-    const r = await pedir(`/venta?idSucursal=${id}&fecha=${desde}&fecha_fin=${hasta}`);
-    if (r.status !== 200 || !Array.isArray(r.json)) throw new Error(`/venta ${suc}: HTTP ${r.status}`);
-    const ventas = r.json.filter((v) => v.estado_venta !== false);
+    // Día por día: pedir rangos largos hace que el servidor de la caja corte la respuesta (HTTP 504)
+    const dias = [];
+    for (let d = new Date(desde + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= hasta; d.setUTCDate(d.getUTCDate() + 1)) dias.push(d.toISOString().slice(0, 10));
+    const porDia = await enParalelo(dias, 3, async (f) => {
+      for (let intento = 0; intento < 4; intento++) {
+        const r = await pedir(`/venta?idSucursal=${id}&fecha=${f}&fecha_fin=${f}`);
+        if (r.status === 200 && Array.isArray(r.json)) return r.json;
+        await new Promise((ok) => setTimeout(ok, 2000 * (intento + 1)));
+      }
+      throw new Error(`/venta ${suc}: no respondió para un día`);
+    });
+    const vistos = new Set();
+    const ventas = porDia.flat().filter((v) => v.estado_venta !== false && !vistos.has(v.id_venta) && vistos.add(v.id_venta));
     const detalles = await enParalelo(ventas, 4, async (v) => {
       const prev = yaTraidas.get(v.id_venta);
       if (prev && prev.every((l) => l[3] && l[3] !== '—')) return prev;
