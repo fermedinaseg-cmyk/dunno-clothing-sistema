@@ -1,0 +1,26 @@
+name: Sistema de ventas (caja)
+# Se ejecuta a mano: GitHub > Actions > "Sistema de ventas (caja)" > Run workflow.
+# Necesita los secretos VENTAS_USUARIO y VENTAS_CLAVE (tu usuario del sistema de ventas).
+# Los registros solo muestran estructura y cantidades, nunca datos de ventas.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'explorar'
+        required: false
+        default: 'explorar'
+jobs:
+  ventas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Conectar con el sistema de ventas
+        working-directory: scripts
+        env:
+          VENTAS_USUARIO: ${{ secrets.VENTAS_USUARIO }}
+          VENTAS_CLAVE: ${{ secrets.VENTAS_CLAVE }}
+          MODO: ${{ github.event.inputs.modo }}
+        run: node ventas_pos.mjs "$MODO"
