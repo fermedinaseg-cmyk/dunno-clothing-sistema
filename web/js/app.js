@@ -518,14 +518,14 @@ const IA_PRESETS=[
 ];
 function iaState(){if(!ui.ia)ui.ia={msgs:[],busy:false,datos:null,q:'',err:''};return ui.ia}
 function iaDatos(){
-  const now=Date.now(),D=864e5,since=now-120*D;
+  const now=Date.now(),D=864e5,since=now-366*D;
   const vs=AS.filter(s=>!s.anulada&&s.ts>=since);
   const sufs={tarija:'tja',cochabamba:'cba',santacruz:'scz'};
   const P=new Map(),V=new Map();
-  const getP=id=>{let o=P.get(id);if(!o){o={u7:0,u30:0,u90:0,bs90:0,s30:{tarija:0,cochabamba:0,santacruz:0},last:0};P.set(id,o)}return o};
+  const getP=id=>{let o=P.get(id);if(!o){o={u7:0,u30:0,u90:0,u365:0,bs90:0,s30:{tarija:0,cochabamba:0,santacruz:0},last:0};P.set(id,o)}return o};
   const getV=k=>{let o=V.get(k);if(!o){o={u7:0,u30:0,u90:0,s30:{tarija:0,cochabamba:0,santacruz:0},last:0};V.set(k,o)}return o};
   vs.forEach(s=>{const age=(now-s.ts)/D;(s.items||[]).forEach(i=>{
-    const o=getP(i.p);if(age<=90){o.u90+=i.q;o.bs90+=i.q*(i.pr||0)}if(age<=30){o.u30+=i.q;if(o.s30[s.sucursal]!=null)o.s30[s.sucursal]+=i.q}if(age<=7)o.u7+=i.q;o.last=Math.max(o.last,s.ts);
+    const o=getP(i.p);o.u365+=i.q;if(age<=90){o.u90+=i.q;o.bs90+=i.q*(i.pr||0)}if(age<=30){o.u30+=i.q;if(o.s30[s.sucursal]!=null)o.s30[s.sucursal]+=i.q}if(age<=7)o.u7+=i.q;o.last=Math.max(o.last,s.ts);
     if(i.t&&i.t!=='—'&&age<=90){const v=getV(i.p+'~'+i.t+'~'+i.c);v.u90+=i.q;if(age<=30){v.u30+=i.q;if(v.s30[s.sucursal]!=null)v.s30[s.sucursal]+=i.q}if(age<=7)v.u7+=i.q;v.last=Math.max(v.last,s.ts)}})});
   const stP=new Map(),stV=new Map();
   stock.forEach(r=>{if(!r.q)return;const a=stP.get(r.p)||{tarija:0,cochabamba:0,santacruz:0};a[r.b]=(a[r.b]||0)+r.q;stP.set(r.p,a);const k=r.p+'~'+r.t+'~'+r.c;const b=stV.get(k)||{tarija:0,cochabamba:0,santacruz:0};b[r.b]=(b[r.b]||0)+r.q;stV.set(k,b)});
@@ -533,12 +533,16 @@ function iaDatos(){
   const first=AS.length?Math.min(...AS.map(s=>s.ts)):null;
   L.push('Fecha del análisis: '+new Date().toLocaleString('es-BO'));
   L.push('Ventas registradas en el sistema desde: '+(first?f(first):'sin ventas')+'. Sucursales: tja=Tarija, cba=Cochabamba, scz=Santa Cruz.');
-  L.push('Las ventas incluyen tienda física, tienda online y el historial antiguo (este último sin talla ni color). Ventas anuladas excluidas.');
+  L.push('Las ventas incluyen tienda física (sincronizada cada noche desde el sistema de caja, con talla, color y forma de pago) y tienda online. Los pocos meses cargados desde Excel no traen talla ni color. Ventas anuladas excluidas.');
   // semanas
   L.push('\n## Ventas por semana (últimas 12 semanas)');L.push('semana_desde;ventas;prendas;bs_total;bs_tja;bs_cba;bs_scz;bs_online');
   const lunes=new Date();lunes.setHours(0,0,0,0);lunes.setDate(lunes.getDate()-((lunes.getDay()+6)%7));
   for(let w=11;w>=0;w--){const a=lunes.getTime()-w*7*D,b=a+7*D;const ss=AS.filter(s=>!s.anulada&&s.ts>=a&&s.ts<b);const by=k=>Math.round(sum(ss.filter(s=>s.sucursal===k&&!s.online),s=>s.total||0));
     L.push(csv([f(a),ss.length,sum(ss,s=>sum(s.items||[],i=>i.q)),Math.round(sum(ss,s=>s.total||0)),by('tarija'),by('cochabamba'),by('santacruz'),Math.round(sum(ss.filter(s=>s.online),s=>s.total||0))]))}
+  // meses (todo el historial)
+  L.push('\n## Ventas por mes (todo el historial; sirve para ver temporadas)');L.push('mes;ventas;prendas;bs_total;bs_tja;bs_cba;bs_scz;bs_online;pct_qr;pct_efectivo;pct_tarjeta');
+  const meses=new Map();AS.forEach(s=>{if(s.anulada)return;const d=new Date(s.ts);const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');const a=meses.get(k)||{n:0,u:0,bs:0,tarija:0,cochabamba:0,santacruz:0,online:0,ef:0,qr:0,tj:0};a.n++;a.u+=sum(s.items||[],i=>i.q);a.bs+=s.total||0;if(s.online)a.online+=s.total||0;else a[s.sucursal]=(a[s.sucursal]||0)+(s.total||0);const pg=s.pago||{};a.ef+=+pg.ef||0;a.qr+=+pg.qr||0;a.tj+=+pg.tj||0;meses.set(k,a)});
+  [...meses].sort((a,b)=>a[0]<b[0]?-1:1).forEach(([k,a])=>{const pt=a.ef+a.qr+a.tj||1;L.push(csv([k,a.n,a.u,Math.round(a.bs),Math.round(a.tarija),Math.round(a.cochabamba),Math.round(a.santacruz),Math.round(a.online),Math.round(a.qr/pt*100),Math.round(a.ef/pt*100),Math.round(a.tj/pt*100)]))});
   // sucursales 30 días
   L.push('\n## Últimos 30 días por sucursal');L.push('sucursal;ventas;prendas;bs;ticket_promedio;descuentos_bs;stock_actual_prendas');
   BR.forEach(b=>{const ss=AS.filter(s=>!s.anulada&&s.ts>=now-30*D&&s.sucursal===b.id);const bs=sum(ss,s=>s.total||0);let st=0;stock.forEach(r=>{if(r.b===b.id)st+=r.q});
@@ -555,10 +559,10 @@ function iaDatos(){
   L.push('\n## Por talla (solo ventas con talla registrada)');L.push('talla;prendas_30d;prendas_90d;stock_actual');[...tal].sort((a,b)=>b[1].u90-a[1].u90).forEach(([k,a])=>L.push(csv([k,a.u30,a.u90,a.st])));
   // productos
   L.push('\n## Modelos (todas las sucursales; uNd = prendas vendidas en los últimos N días; stock = actual)');
-  L.push('id;modelo;marca;categoria;corte;precio_bs;costo_bs;u7;u30;u90;bs_90d;u30_tja;u30_cba;u30_scz;stock_tja;stock_cba;stock_scz;ultima_venta');
+  L.push('id;modelo;marca;categoria;corte;precio_bs;costo_bs;u7;u30;u90;u365;bs_90d;u30_tja;u30_cba;u30_scz;stock_tja;stock_cba;stock_scz;ultima_venta');
   const ids=new Set([...P.keys(),...stP.keys()]);
-  [...ids].map(id=>({id,o:P.get(id)||{u7:0,u30:0,u90:0,bs90:0,s30:{},last:0},s:stP.get(id)||{tarija:0,cochabamba:0,santacruz:0},p:prod(id)})).filter(x=>x.p)
-    .sort((a,b)=>b.o.u30-a.o.u30||b.o.u90-a.o.u90).forEach(({id,o,s,p})=>L.push(csv([id,cap(p.modelo),cap(p.marca),p.categoria,p.corte||'',p.precio||'',S.costs.get(id)||'',o.u7,o.u30,o.u90,Math.round(o.bs90),o.s30.tarija||0,o.s30.cochabamba||0,o.s30.santacruz||0,s.tarija,s.cochabamba,s.santacruz,f(o.last)])));
+  [...ids].map(id=>({id,o:P.get(id)||{u7:0,u30:0,u90:0,u365:0,bs90:0,s30:{},last:0},s:stP.get(id)||{tarija:0,cochabamba:0,santacruz:0},p:prod(id)})).filter(x=>x.p)
+    .sort((a,b)=>b.o.u30-a.o.u30||b.o.u90-a.o.u90).forEach(({id,o,s,p})=>L.push(csv([id,cap(p.modelo),cap(p.marca),p.categoria,p.corte||'',p.precio||'',S.costs.get(id)||'',o.u7,o.u30,o.u90,o.u365,Math.round(o.bs90),o.s30.tarija||0,o.s30.cochabamba||0,o.s30.santacruz||0,s.tarija,s.cochabamba,s.santacruz,f(o.last)])));
   // variantes
   L.push('\n## Talla y color de cada modelo vendido en los últimos 90 días (stock actual por sucursal)');
   L.push('id;talla;color;u7;u30;u90;u30_tja;u30_cba;u30_scz;stock_tja;stock_cba;stock_scz;ultima_venta');
