@@ -15,8 +15,11 @@ function forma(v, prof = 0) {
   return v === null ? 'null' : typeof v;
 }
 
+let usuarioId = null; // la app oficial envía el id del usuario con sesión iniciada en la cabecera idUsuario
+
 async function pedir(ruta, { token, metodo = 'GET', cuerpo } = {}) {
   const h = { Accept: 'application/json' };
+  if (usuarioId) h.idUsuario = String(usuarioId);
   if (cuerpo) h['Content-Type'] = 'application/json';
   if (token) h.Authorization = `Bearer ${token}`;
   const r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
@@ -33,6 +36,7 @@ async function login() {
   if (!username || !password) throw new Error('Faltan los secretos VENTAS_USUARIO y VENTAS_CLAVE');
   const r = await pedir('/auth/login', { metodo: 'POST', cuerpo: { username, password } });
   if (r.status !== 200 || !r.json) throw new Error(`No se pudo iniciar sesión (HTTP ${r.status}). Revisa usuario y contraseña.`);
+  usuarioId = r.json.id_usuario;
   console.log(`✔ sesión iniciada — rol: ${r.json.rol === 'ADMIN' ? 'ADMIN' : r.json.rol ? 'otro' : '?'}; respuesta: ${forma(Object.fromEntries(Object.keys(r.json).map((k) => [k, typeof r.json[k]])))}`);
   return r.json;
 }
