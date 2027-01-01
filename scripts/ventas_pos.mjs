@@ -126,6 +126,33 @@ async function sincronizar(desdeArg) {
   const modelos = new Map();
   for (const v of (await pedir('/dashboard/inventario-export')).json || []) modelos.set(v.id_modelo, pidDe(v.nombre_modelo, v.marca, v.categoria));
 
+  // Ficha completa de un modelo (incluye variantes sin stock): se recorre buscando objetos con id_variante
+  const fichas = new Set();
+  async function fichaModelo(idm) {
+    if (fichas.has(idm)) return;
+    fichas.add(idm);
+    const rutas = [`/catalogo/modelo/${idm}`, ...Object.keys(SUCURSALES).map((id) => `/inventario/catalogo/${idm}?idSucursal=${id}`)];
+    for (const ruta of rutas) {
+      const r = await pedir(ruta);
+      if (r.status !== 200 || !r.json) continue;
+      const base = r.json;
+      const pid = pidDe(base.nombre_modelo ?? base.nombreModelo ?? '', base.nombre_marca ?? base.nombreMarca ?? base.marca?.nombre ?? base.marca ?? '',
+        base.nombre_categoria ?? base.nombreCategoria ?? base.categoria?.nombre ?? base.categoria ?? '');
+      const p = modelos.get(idm) || pid;
+      const nombre = (o, ...ks) => { for (const k of ks) { const x = o[k]; if (x != null && typeof x !== 'object') return x; if (x && typeof x === 'object' && (x.nombre ?? x.nombre_color ?? x.nombre_talla)) return x.nombre ?? x.nombre_color ?? x.nombre_talla; } return null; };
+      const recorrer = (o, c, t) => {
+        if (Array.isArray(o)) return o.forEach((x) => recorrer(x, c, t));
+        if (!o || typeof o !== 'object') return;
+        c = nombre(o, 'nombre_color', 'nombreColor', 'color') ?? c;
+        t = nombre(o, 'nombre_talla', 'nombreTalla', 'talla') ?? t;
+        const idv = o.id_variante ?? o.idVariante;
+        if (idv != null && c != null && t != null && !variantes.has(idv)) variantes.set(idv, { p, t: tallaDe(t), c: colorDe(c) });
+        for (const x of Object.values(o)) if (x && typeof x === 'object') recorrer(x, c, t);
+      };
+      recorrer(base, null, null);
+    }
+  }
+
   // Historial actual: se reutilizan las líneas de ventas ya traídas (no se vuelven a pedir)
   const { data: previos, error: e1 } = await sb.from('docs').select('id,data').eq('coleccion', 'hist');
   if (e1) throw new Error('hist: ' + e1.message);
@@ -150,7 +177,7 @@ async function sincronizar(desdeArg) {
     const ventas = porDia.flat().filter((v) => v.estado_venta !== false && !vistos.has(v.id_venta) && vistos.add(v.id_venta));
     const detalles = await enParalelo(ventas, 4, async (v) => {
       const prev = yaTraidas.get(v.id_venta);
-      if (prev && prev.every((l) => l[3] && l[3] !== '—')) return prev;
+      if (prev && prev.every((l) => l[3] && l[3] !== '—')) return prev.map((l) => [...l]);
       nuevas++;
       for (let intento = 0; intento < 3; intento++) {
         const d = await pedir(`/venta/${v.id_venta}`);
@@ -158,13 +185,25 @@ async function sincronizar(desdeArg) {
           return (d.json.detalle_venta || []).map((l) => {
             const va = variantes.get(l.id_variante);
             const p = va ? va.p : (modelos.get(l.id_modelo) || `modelo-${l.id_modelo}`);
-            return [p, Number(l.cantidad) || 0, r2(l.precio_unitario), va ? va.t : '—', va ? va.c : '—'];
+            return [p, Number(l.cantidad) || 0, r2(l.precio_unitario), va ? va.t : '—', va ? va.c : '—', l.id_modelo, l.id_variante];
           });
         }
         await new Promise((ok) => setTimeout(ok, 1500 * (intento + 1)));
       }
       throw new Error(`No pude leer el detalle de una venta (${suc})`);
     });
+    // Variantes agotadas no salen en el reporte de inventario: se buscan en la ficha completa del modelo
+    const faltan = new Set();
+    for (const i of detalles) for (const l of i) if (!l[3] || l[3] === '—') faltan.add(l[5]);
+    faltan.delete(undefined);
+    if (faltan.size) {
+      await enParalelo([...faltan], 3, (idm) => fichaModelo(idm));
+      for (const i of detalles) for (const l of i) {
+        const va = l[6] != null && variantes.get(l[6]);
+        if (va && (!l[3] || l[3] === '—')) { l[0] = va.p; l[3] = va.t; l[4] = va.c; }
+      }
+    }
+    for (const i of detalles) for (const l of i) l.length = 5;
     ventas.forEach((v, k) => {
       const ts = tsDe(v.fecha_venta);
       const i = detalles[k];
