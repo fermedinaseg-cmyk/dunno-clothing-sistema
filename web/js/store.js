@@ -144,12 +144,15 @@ function esperarCierre(app, mensaje) {
   });
 }
 
+// Los usuarios de sucursal entran sin @: por dentro su correo es usuario@usuarios.dunnoclothing.com
+const correoDe = (v) => { v = String(v || '').trim().toLowerCase(); return v.includes('@') ? v : v + '@usuarios.dunnoclothing.com'; };
+
 function formularioLogin(app) {
   return new Promise((res) => {
     pantalla(app, `<h1>Sistema de Ventas Dunno</h1>
-      <p class="muted">Entra con tu correo y contraseña.</p>
+      <p class="muted">Entra con tu usuario (o correo) y contraseña.</p>
       <form id="lg-form" class="lg-form">
-        <label class="fgroup"><span class="flabel">Correo</span><input type="email" id="lg-mail" autocomplete="username" required></label>
+        <label class="fgroup"><span class="flabel">Usuario o correo</span><input type="text" id="lg-mail" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
         <label class="fgroup"><span class="flabel">Contraseña</span><input type="password" id="lg-pass" autocomplete="current-password" required></label>
         <p class="err" id="lg-err"></p>
         <button class="btn" type="submit" id="lg-go">Entrar</button>
@@ -161,17 +164,18 @@ function formularioLogin(app) {
       const go = app.querySelector('#lg-go');
       go.disabled = true; err.textContent = '';
       const { error } = await sb.auth.signInWithPassword({
-        email: app.querySelector('#lg-mail').value.trim(),
+        email: correoDe(app.querySelector('#lg-mail').value),
         password: app.querySelector('#lg-pass').value,
       });
       if (error) {
-        err.textContent = /invalid/i.test(error.message) ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar: ' + error.message;
+        err.textContent = /invalid/i.test(error.message) ? 'Usuario o contraseña incorrectos.' : /banned/i.test(error.message) ? 'Tu usuario está desactivado. Habla con el dueño.' : 'No se pudo entrar: ' + error.message;
         go.disabled = false;
       } else res();
     };
     app.querySelector('#lg-reset').onclick = async () => {
       const mail = app.querySelector('#lg-mail').value.trim();
       if (!mail) { err.textContent = 'Escribe tu correo arriba y vuelve a tocar el botón.'; return; }
+      if (!mail.includes('@')) { err.textContent = 'Si entras con usuario, pídele al dueño que te cambie la contraseña desde la pestaña Equipo.'; return; }
       const { error } = await sb.auth.resetPasswordForEmail(mail, { redirectTo: location.href.split('#')[0] });
       err.style.color = error ? '' : 'var(--good)';
       err.textContent = error ? 'No se pudo enviar el correo: ' + error.message : 'Te enviamos un correo para cambiar la contraseña.';

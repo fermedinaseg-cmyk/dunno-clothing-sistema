@@ -36,11 +36,17 @@ const assets=admin?{
 const downloads={save:Store.saveFile};
 const sample=null,sampleImg=false;
 const IA_URL=(()=>{try{return new URL(SUPABASE_URL).origin}catch(e){return SUPABASE_URL}})()+'/functions/v1/asistente-ia';
+const USU_URL=IA_URL.replace(/asistente-ia$/,'usuarios');
+const USU_DOM='@usuarios.dunnoclothing.com';
+const usuarioDe=p=>p&&p.email&&p.email.endsWith(USU_DOM)?p.email.slice(0,-USU_DOM.length):(p&&p.email||'');
+async function usuariosApi(body){const {data:{session}}=await Store.sb.auth.getSession();
+  const r=await fetch(USU_URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));if(!r.ok||d.error)throw new Error(d.error||('Error '+r.status));return d}
 
 // ---- data ----
 const S={orders:[],settings:{},promos:[],costs:new Map(),products:new Map(),drops:[],entries:[],sales:[],histSales:[],perfiles:[],stockRows:[],loaded:{}};
 let stock=new Map(),ptot=new Map(),AS=[];
-const ui={rep:null,tab:null,branch:null,q:'',cat:'',marca:'',showEmpty:false,range:'30',dbr:'all',expanded:{},cart:[],pay:'ef',mixed:false,disc:0,mix:{ef:0,qr:0,tj:0,gc:0},confirm:null,vrange:'7',vbr:'all',salesLimit:60,pq:'',sel:{},ph:{items:[]},phm:{items:[]},nf:null,busy:false};
+const ui={rep:null,tab:null,branch:null,q:'',cat:'',marca:'',showEmpty:false,range:'30',dbr:'all',expanded:{},cart:[],pay:'ef',mixed:false,disc:0,mix:{ef:0,qr:0,tj:0,gc:0},confirm:null,vrange:'7',vbr:'all',salesLimit:60,pq:'',sel:{},ph:{items:[]},phm:{items:[]},nf:null,busy:false,nu:{usuario:'',nombre:'',sucursal:'tarija',clave:''},descMax:null};
 const newNF=(keep)=>({modelo:'',marca:keep&&keep.marca||'',categoria:keep&&keep.categoria||'',corte:'',precio:'',costo:'',suc:keep&&keep.suc||'tarija',drop:keep&&keep.drop||'',ex:'',lines:[{t:'',c:'',q:1}]});
 ui.nf=newNF();
 function mine(){return admin?null:(me.sucursal||null)}
@@ -78,6 +84,7 @@ setInterval(refreshStock,25000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshStock()});
 async function loadPerfiles(){try{S.perfiles=await Store.listPerfiles();schedule()}catch(e){console.error(e)}}
 if(admin)loadPerfiles();
+Store.sb.rpc('limite_descuento').then(({data,error})=>{if(!error&&data!=null){ui.descMax=+data;schedule()}});
 const nameOf=id=>{if(!id)return '—';if(id===myId)return me.name||'Yo';const p=S.perfiles.find(x=>x.id===id);return p?(p.nombre||p.email):'Usuario '+String(id).slice(-4)};
 // ---- shell ----
 const pendientes=()=>S.orders.filter(o=>o.estado==='pendiente'&&Date.now()<o.ts+(S.settings.hold_horas||12)*3600000&&(o.pago&&o.pago.comprobante)||o.estado==='pagado').length;
@@ -252,7 +259,7 @@ function cartHtml(b){
   const mixTotal=sum(meths,m=>+ui.mix[m[0]]||0);
   return `<div class="card cart"><div class="card-head" style="margin:0"><h2>Venta actual</h2><span class="pill"><i class="dot" style="background:${BRM[b].c}"></i>${BRM[b].n}</span></div>
   <div>${lines||empty('Carrito vacío','Toca una prenda para agregarla.')}</div>
-  <div class="fgroup"><span class="flabel">Descuento (Bs)</span><input type="number" min="0" step="1" id="disc" data-keep value="${ui.disc||''}" placeholder="0"></div>
+  <div class="fgroup"><span class="flabel">Descuento (Bs)${!admin&&ui.descMax!=null?` <span class="muted" style="font-weight:400">· máx. ${fmt(ui.descMax)}% = Bs ${fmt(Math.floor(t.bruto*ui.descMax)/100)}</span>`:''}</span><input type="number" min="0" step="1" id="disc" data-keep value="${ui.disc||''}" placeholder="0"></div>
   <div><div class="totrow"><span class="muted">Subtotal</span><span class="num">Bs ${fmt(t.bruto)}</span></div>${t.desc?`<div class="totrow"><span class="muted">Descuento</span><span class="num">− Bs ${fmt(t.desc)}</span></div>`:''}<div class="totrow big"><span>Total</span><span class="num">Bs ${fmt(t.total)}</span></div></div>
   <div class="fgroup"><span class="flabel">Forma de pago</span><div class="chips">${meths.map(m=>`<button class="chip" aria-pressed="${!ui.mixed&&ui.pay===m[0]}" data-act="pay" data-v="${m[0]}">${m[1]}</button>`).join('')}<button class="chip" aria-pressed="${ui.mixed}" data-act="pay" data-v="mix">Mixto</button></div></div>
   ${ui.mixed?`<div class="pay-grid">${meths.map(m=>`<div class="fgroup"><span class="flabel">${m[1]}</span><input type="number" min="0" step="1" data-keep data-mix="${m[0]}" value="${ui.mix[m[0]]||''}" placeholder="0"></div>`).join('')}</div><p class="note" style="${Math.round(mixTotal)===Math.round(t.total)?'':'color:var(--bad)'}">Suma: Bs ${fmt(mixTotal)} de Bs ${fmt(t.total)}</p>`:''}
@@ -291,6 +298,7 @@ async function sell(){
   if(!ui.cart.length)return;
   for(const i of ui.cart){if(avail(b,i.p,i.t,i.c)<i.q){err.textContent='Ya no hay stock suficiente de '+pname(i.p)+' '+i.t+' '+i.c+'. Revisa el carrito.';return}}
   const t=cartTotals();let pago={ef:0,qr:0,tj:0,gc:0};
+  if(!admin&&ui.descMax!=null&&t.desc>Math.round(t.bruto*ui.descMax)/100+0.001){err.textContent='El descuento máximo que puedes dar es '+fmt(ui.descMax)+'% (Bs '+fmt(Math.floor(t.bruto*ui.descMax)/100)+').';return}
   if(ui.mixed){pago={ef:+ui.mix.ef||0,qr:+ui.mix.qr||0,tj:+ui.mix.tj||0,gc:+ui.mix.gc||0};if(Math.round(sum(Object.values(pago),x=>x))!==Math.round(t.total)){err.textContent='Los montos del pago mixto deben sumar Bs '+fmt(t.total)+'.';return}}
   else pago[ui.pay]=t.total;
   const btn=document.querySelector('[data-act="sell"]');if(btn)btn.disabled=true;
@@ -623,11 +631,21 @@ async function iaPreguntar(q){
 
 // Team
 VIEWS.equipo=()=>{
-  const rows=S.perfiles.filter(p=>p.id!==myId).map(p=>`<tr><td class="l"><b>${esc(p.nombre||p.email)}</b><div class="muted sm">${esc(p.email||'')}</div></td><td class="l"><select data-act-change="perfil-suc" data-id="${esc(p.id)}"><option value="">Sin asignar</option>${BR.map(b=>`<option value="${b.id}" ${p.sucursal===b.id?'selected':''}>${b.n}</option>`).join('')}</select></td><td class="l"><select data-act-change="perfil-rol" data-id="${esc(p.id)}"><option value="vendedor" ${p.rol==='vendedor'?'selected':''}>Vendedor</option><option value="admin" ${p.rol==='admin'?'selected':''}>Dueño</option></select></td><td class="l">${!p.activo?'<span class="pill bad">Desactivado</span>':p.rol==='admin'?'<span class="pill">Dueño</span>':p.sucursal?'<span class="pill" style="color:var(--good)">Puede vender</span>':'<span class="pill warn">Sin sucursal</span>'}</td><td><button class="btn sm ${p.activo?'sec':''}" data-act="perfil-activo" data-id="${esc(p.id)}">${p.activo?'Desactivar':'Activar'}</button></td></tr>`).join('');
-  return `<div class="card"><div class="card-head"><h2>Equipo</h2><p>Cada vendedor vende solo en su sucursal y no ve el dashboard.</p></div>
-  ${rows?`<div class="tbl-wrap"><table class="t"><tr><th class="l">Persona</th><th class="l">Sucursal</th><th class="l">Rol</th><th class="l">Estado</th><th></th></tr>${rows}</table></div>`:empty('Aún no hay vendedores','Sigue los pasos de abajo para crear sus cuentas.')}</div>
-  <div class="card"><h3>Cómo agregar un vendedor</h3><ol class="sm" style="color:var(--ink-2);line-height:1.8;margin:8px 0 0;padding-left:20px"><li>En Supabase entra a <b>Authentication → Users → Add user → Create new user</b>.</li><li>Escribe su correo y una contraseña, y marca <b>Auto Confirm User</b>.</li><li>Pásale el enlace del sistema, su correo y su contraseña.</li><li>Aquí aparecerá en la lista: elige su sucursal. Hasta entonces no podrá vender.</li></ol>
-  <p class="note">Los vendedores solo ven el catálogo de su sucursal, registran ventas y consultan sus propias ventas. No ven el dashboard, el inventario de otras sucursales ni las ventas de los demás.</p></div>`
+  const rows=S.perfiles.filter(p=>p.id!==myId).map(p=>{const vend=p.rol!=='admin';return `<tr><td class="l"><b>${esc(p.nombre||usuarioDe(p))}</b><div class="muted sm">${p.email&&p.email.endsWith(USU_DOM)?'Usuario: <b>'+esc(usuarioDe(p))+'</b>':esc(p.email||'')}</div></td><td class="l"><select data-act-change="perfil-suc" data-id="${esc(p.id)}"><option value="">Sin asignar</option>${BR.map(b=>`<option value="${b.id}" ${p.sucursal===b.id?'selected':''}>${b.n}</option>`).join('')}</select></td><td class="l"><select data-act-change="perfil-rol" data-id="${esc(p.id)}"><option value="vendedor" ${vend?'selected':''}>Vendedor</option><option value="admin" ${!vend?'selected':''}>Dueño</option></select></td><td class="l">${!p.activo?'<span class="pill bad">Desactivado</span>':!vend?'<span class="pill">Dueño</span>':p.sucursal?'<span class="pill" style="color:var(--good)">Puede vender</span>':'<span class="pill warn">Sin sucursal</span>'}</td><td><div class="row" style="gap:6px;justify-content:flex-end">${vend?`<button class="btn sm sec" data-act="perfil-clave" data-id="${esc(p.id)}">Cambiar contraseña</button>`:''}<button class="btn sm ${p.activo?'sec':''}" data-act="perfil-activo" data-id="${esc(p.id)}">${p.activo?'Desactivar':'Activar'}</button></div></td></tr>`}).join('');
+  const n=ui.nu;
+  return `<div class="card"><div class="card-head"><h2>Crear usuario de sucursal</h2><p>Para el personal de cada tienda: solo registra ventas en su sucursal. No puede anular ni editar ventas, no ve el dashboard, los reportes, el inventario de otras sucursales ni las ventas de los demás.</p></div>
+  <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap">
+    <div class="fgroup"><span class="flabel">Sucursal</span><select id="nu-suc" data-keep>${BR.map(b=>`<option value="${b.id}" ${n.sucursal===b.id?'selected':''}>${b.n}</option>`).join('')}</select></div>
+    <div class="fgroup"><span class="flabel">Usuario (para entrar)</span><input type="text" id="nu-usu" data-keep placeholder="ej. tarija1" autocomplete="off" autocapitalize="none" value="${esc(n.usuario)}"></div>
+    <div class="fgroup"><span class="flabel">Nombre de la persona</span><input type="text" id="nu-nom" data-keep placeholder="ej. Ana Pérez" value="${esc(n.nombre)}"></div>
+    <div class="fgroup"><span class="flabel">Contraseña (mín. 8)</span><input type="text" id="nu-clave" data-keep autocomplete="new-password" value="${esc(n.clave)}"></div>
+    <button class="btn" data-act="nu-crear" ${ui.busy?'disabled':''}>Crear usuario</button>
+  </div><p class="err" id="nu-err"></p>
+  <p class="note">La persona entra al sistema con su <b>usuario</b> y contraseña (no necesita correo). Anótalos y entrégaselos en persona.</p></div>
+  <div class="card"><div class="card-head"><h2>Equipo</h2><p>Si alguien deja de trabajar contigo, tócale <b>Desactivar</b>: ya no podrá ni iniciar sesión.</p></div>
+  ${rows?`<div class="tbl-wrap"><table class="t"><tr><th class="l">Persona</th><th class="l">Sucursal</th><th class="l">Rol</th><th class="l">Estado</th><th></th></tr>${rows}</table></div>`:empty('Aún no hay usuarios de sucursal','Créalos arriba.')}</div>
+  <div class="card"><div class="card-head"><h2>Descuento máximo de los vendedores</h2><p>El vendedor no podrá registrar una venta con más descuento que este porcentaje del subtotal. Tú, como dueño, no tienes límite.</p></div>
+  ${ui.descMax==null?'<p class="muted sm">Para activar este control, ejecuta una vez el archivo <b>supabase/vendedores.sql</b> en Supabase → SQL Editor.</p>':`<div class="row" style="align-items:flex-end;gap:12px"><div class="fgroup"><span class="flabel">Máximo (%)</span><input type="number" id="desc-max" min="0" max="100" step="1" data-keep value="${ui.descMax}" style="width:110px"></div><button class="btn sec" data-act="desc-max">Guardar</button></div>`}</div>`
 };
 
 // Add garment from photos / restock an existing one
@@ -971,7 +989,13 @@ document.addEventListener('click',async e=>{
     case 'save-drop':{const n=$('d-n').value.trim();if(!n){$('d-err').textContent='Escribe el nombre del drop.';break}try{await db.collection('drops').add({nombre:n,fecha:$('d-f').value,notas:$('d-notas').value.trim(),ts:Date.now()});toast('Drop creado');closeModal()}catch(er){$('d-err').textContent='No se pudo guardar.'}break}
     case 'edit-prod':openProd(el.dataset.p);break;
     case 'save-prod':saveProd(el.dataset.p);break;
-    case 'perfil-activo':{const p=S.perfiles.find(x=>x.id===el.dataset.id);if(p){try{await Store.updatePerfil(p.id,{activo:!p.activo});toast(p.activo?'Usuario desactivado':'Usuario activado');loadPerfiles()}catch(er){toast('No se pudo guardar')}}break}
+    case 'perfil-activo':{const p=S.perfiles.find(x=>x.id===el.dataset.id);if(p){try{if(p.rol==='admin')await Store.updatePerfil(p.id,{activo:!p.activo});else await usuariosApi({accion:'activo',id:p.id,activo:!p.activo});toast(p.activo?'Usuario desactivado':'Usuario activado');loadPerfiles()}catch(er){toast(er.message||'No se pudo guardar')}}break}
+    case 'perfil-clave':{const p=S.perfiles.find(x=>x.id===el.dataset.id);if(!p)break;const c=prompt('Nueva contraseña para '+(p.nombre||usuarioDe(p))+' (mínimo 8 caracteres):');if(c==null)break;if(c.length<8){toast('La contraseña debe tener al menos 8 caracteres');break}try{await usuariosApi({accion:'clave',id:p.id,clave:c});toast('Contraseña cambiada')}catch(er){toast(er.message)}break}
+    case 'nu-crear':{const n=ui.nu;n.sucursal=$('nu-suc').value;n.usuario=$('nu-usu').value.trim().toLowerCase();n.nombre=$('nu-nom').value.trim();n.clave=$('nu-clave').value;const err=$('nu-err');err.textContent='';
+      if(!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(n.usuario)){err.textContent='El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.';break}
+      if(n.clave.length<8){err.textContent='La contraseña debe tener al menos 8 caracteres.';break}
+      ui.busy=true;el.disabled=true;try{await usuariosApi({accion:'crear',...n});toast('Usuario '+n.usuario+' creado para '+BRM[n.sucursal].n);ui.nu={usuario:'',nombre:'',sucursal:n.sucursal,clave:''};ui.busy=false;document.activeElement&&document.activeElement.blur&&document.activeElement.blur();loadPerfiles();render()}catch(er){ui.busy=false;el.disabled=false;err.textContent=er.message}break}
+    case 'desc-max':{const v=Math.round(+$('desc-max').value);if(!(v>=0&&v<=100)){toast('Escribe un porcentaje entre 0 y 100');break}try{await db.doc('settings/vendedores').set({desc_max_pct:v});ui.descMax=v;toast('Descuento máximo: '+v+'%')}catch(er){toast('No se pudo guardar')}break}
     case 'copy-public':{const u=new URL('../catalogo.html?s='+curBranch(),location.href).href;try{await navigator.clipboard.writeText(u);toast('Enlace copiado: '+u)}catch(er){toast(u)}break}
     case 'logout':await Store.signOut();location.reload();break;
     case 'ped-filtro':ui.pf=el.dataset.v;render();break;
