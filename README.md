@@ -162,6 +162,20 @@ Cómo se activa (una sola vez):
 
 Usa el modelo `deepseek-v4-pro`. Para usar otro, crea también el secreto `DEEPSEEK_MODEL` (por ejemplo `deepseek-flash`, más barato) y vuelve a ejecutar el paso 3. Cada consulta cuesta centavos de dólar y se cobra a esa cuenta de DeepSeek. El resumen de la tienda solo se envía cuando el dueño hace una pregunta.
 
+## Ventas del sistema de caja (sincronización automática)
+
+Todas las noches (01:23, hora de Bolivia) un robot entra al sistema de caja de las sucursales con tu usuario y trae
+las ventas al **historial**: cada venta con su forma de pago exacta y cada prenda con su talla y color. Rehace el mes
+actual y el anterior, así también recoge las ventas corregidas o anuladas. El historial **no descuenta stock**: solo
+alimenta el historial de ventas, los reportes y el Asistente IA. El stock sigue saliendo del inventario que cargas.
+
+- Secretos necesarios (GitHub → Settings → Secrets and variables → Actions): `VENTAS_USUARIO` y `VENTAS_CLAVE`
+  (tu usuario del sistema de caja), además de `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
+- Para traerlo al momento o rehacer meses anteriores: GitHub → Actions → **Sistema de ventas (caja)** →
+  Run workflow. En "desde" pon el mes (por ejemplo `2026-10`); vacío = mes actual y anterior.
+- Si cambias la contraseña del sistema de caja, actualiza el secreto `VENTAS_CLAVE`.
+- Los registros de GitHub solo muestran qué meses se actualizaron, nunca montos ni datos de ventas.
+
 ## Agregar vendedores
 1. Supabase → **Authentication → Users → Add user** (correo, contraseña y *Auto Confirm User*).
 2. Pásale al vendedor el enlace del sistema, su correo y su contraseña.
