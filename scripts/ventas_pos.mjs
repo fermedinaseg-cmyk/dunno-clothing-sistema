@@ -37,28 +37,36 @@ async function login() {
   return r.json;
 }
 
+const mascara = (t) => String(t ?? '').replace(/\d/g, '#').slice(0, 200);
+
 async function explorar() {
   const u = await login();
-  const hoy = new Date(), hace7 = new Date(Date.now() - 7 * 86400000);
-  for (const [id, suc] of Object.entries(SUCURSALES)) {
-    const v = await pedir(`/venta?idSucursal=${id}&fecha=${dia(hace7)}&fecha_fin=${dia(hoy)}`, { token: u.token });
-    const n = Array.isArray(v.json) ? v.json.length : '?';
-    const items = Array.isArray(v.json) ? v.json.reduce((s, x) => s + (x.detalle_venta || x.detalleVenta || []).length, 0) : '?';
-    console.log(`\n== ${suc}: /venta (últimos 7 días) → HTTP ${v.status}, ${n} ventas, ${items} líneas`);
-    if (Array.isArray(v.json) && v.json[0]) console.log('   estructura: ' + forma(v.json[0]));
-    const c = await pedir(`/inventario/catalogo?idSucursal=${id}`, { token: u.token });
-    console.log(`   /inventario/catalogo → HTTP ${c.status}, ${Array.isArray(c.json) ? c.json.length : '?'} modelos`);
-    if (Array.isArray(c.json) && c.json[0]) {
-      console.log('   estructura: ' + forma(c.json[0]));
-      const idm = c.json[0].idModelo ?? c.json[0].id_modelo;
-      const d = await pedir(`/inventario/catalogo/${idm}?idSucursal=${id}`, { token: u.token });
-      console.log(`   /inventario/catalogo/:id → HTTP ${d.status}; estructura: ${forma(d.json)}`);
-    }
+  const hoy = dia(new Date()), hace7 = dia(new Date(Date.now() - 7 * 86400000));
+  const pruebas = [`/venta?idSucursal=1&fecha=${hace7}&fecha_fin=${hoy}`, `/venta?idSucursal=1&fecha=${hoy}`, `/venta?fecha=${hoy}`, '/venta?idSucursal=1'];
+  for (const ruta of pruebas) {
+    const v = await pedir(ruta, { token: u.token });
+    const lineas = Array.isArray(v.json) ? v.json.reduce((s, x) => s + (x.detalle_venta || x.detalleVenta || []).length, 0) : '?';
+    console.log(`${ruta.replace(/\d{4}-\d{2}-\d{2}/g, 'AAAA-MM-DD')} → HTTP ${v.status}, ${Array.isArray(v.json) ? v.json.length : '?'} ventas, ${lineas} líneas`);
+    if (v.status >= 400) console.log('   error: ' + mascara(v.json ? JSON.stringify(v.json) : ''));
+    else if (Array.isArray(v.json) && v.json[0]) console.log('   estructura: ' + forma(v.json[0]));
   }
-  for (const ruta of ['/dashboard/exportar-ventas', '/dashboard/inventario-export/opciones']) {
-    const r = await pedir(`${ruta}?fechaInicio=${dia(hace7)}&fechaFin=${dia(hoy)}`, { token: u.token });
-    console.log(`\n${ruta} → HTTP ${r.status}; estructura: ${forma(Array.isArray(r.json) ? r.json.slice(0, 1) : r.json)}`);
+  const ex = await pedir(`/dashboard/exportar-ventas?fechaInicio=${hace7}&fechaFin=${hoy}`, { token: u.token });
+  const idv = Array.isArray(ex.json) && ex.json[0] ? ex.json[0].id_venta : null;
+  console.log(`exportar-ventas (7 días) → HTTP ${ex.status}, ${Array.isArray(ex.json) ? ex.json.length : '?'} líneas`);
+  if (idv) {
+    const d = await pedir(`/venta/${idv}`, { token: u.token });
+    console.log(`/venta/:id → HTTP ${d.status}; estructura: ${forma(d.json)}`);
+    const det = d.json && (d.json.detalle_venta || d.json.detalleVenta);
+    if (det && det[0]) console.log('   línea: ' + forma(det[0]));
   }
+  const c = await pedir('/inventario/catalogo?idSucursal=1', { token: u.token });
+  if (Array.isArray(c.json) && c.json[0]) {
+    const d = await pedir(`/inventario/catalogo/${c.json[0].id_modelo}?idSucursal=1`, { token: u.token });
+    const t = d.json && d.json.colores && d.json.colores[0] && d.json.colores[0].tallas;
+    if (t && t[0]) console.log('catálogo → talla: ' + forma(t[0]));
+  }
+  const ie = await pedir('/dashboard/inventario-export?idSucursal=1', { token: u.token });
+  console.log(`inventario-export → HTTP ${ie.status}, ${Array.isArray(ie.json) ? ie.json.length : '?'} filas; estructura: ${forma(Array.isArray(ie.json) ? ie.json[0] : ie.json)}`);
 }
 
 const modo = process.argv[2] || 'explorar';
